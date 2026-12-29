@@ -22,17 +22,31 @@ echo 安装目录：%DEST%
 echo 源目录  ：%SRC%
 echo.
 
+echo 正在复制程序文件…
+if not exist "%DEST%" mkdir "%DEST%" >nul 2>&1
+robocopy "%SRC%" "%DEST%" /E /COPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /XD rootssh_runtime backups >nul
+if %errorlevel% GTR 7 (
+  echo [错误] 文件复制失败（robocopy 退出码 %errorlevel%）。
+  pause
+  exit /b 1
+)
+
 set "PY="
+if exist "%DEST%\runtime\python.exe" (
+  "%DEST%\runtime\python.exe" -c "import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)" >nul 2>nul
+  if not errorlevel 1 set PY="%DEST%\runtime\python.exe"
+)
+if defined PY goto :havepy
 where py >nul 2>nul
-if %errorlevel%==0 (
+if not errorlevel 1 (
   py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)" >nul 2>nul
-  if %errorlevel%==0 set "PY=py -3"
+  if not errorlevel 1 set "PY=py -3"
 )
 if not defined PY (
   where python >nul 2>nul
-  if %errorlevel%==0 (
+  if not errorlevel 1 (
     python -c "import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)" >nul 2>nul
-    if %errorlevel%==0 set "PY=python"
+    if not errorlevel 1 set "PY=python"
   )
 )
 if not defined PY (
@@ -43,16 +57,8 @@ if not defined PY (
   pause
   exit /b 1
 )
+:havepy
 echo 已检测到 Python：%PY%
-echo 正在复制程序文件…
-if not exist "%DEST%" mkdir "%DEST%" >nul 2>&1
-robocopy "%SRC%" "%DEST%" /E /COPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /XD rootssh_runtime backups >nul
-if %errorlevel% GTR 7 (
-  echo [错误] 文件复制失败（robocopy 退出码 %errorlevel%）。
-  pause
-  exit /b 1
-)
-
 echo 正在创建桌面与开始菜单快捷方式…
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$dest='%DEST%'; $desktop=[Environment]::GetFolderPath('Desktop'); $menu=[Environment]::GetFolderPath('Programs'); $shell=New-Object -ComObject WScript.Shell; foreach($pair in @(@($desktop,'Tesla Mark Panel.lnk'),@($menu,'Tesla Mark Panel.lnk'))){ $lnk=$shell.CreateShortcut((Join-Path $pair[0] $pair[1])); $lnk.TargetPath=(Join-Path $dest 'START-Windows.bat'); $lnk.WorkingDirectory=$dest; $lnk.IconLocation=(Join-Path $dest 'assets\icon.ico') + ',0'; $lnk.Description='Tesla USB Root Mark 面板（本地网页控制台）'; $lnk.Save() }" >nul 2>&1
