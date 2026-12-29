@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import mimetypes
 import platform
 import re
 import secrets
@@ -27,7 +28,9 @@ import usb_core as core
 
 ROOT = Path(__file__).resolve().parent
 UI_INDEX = ROOT / "ui" / "index.html"
+ASSETS_DIR = ROOT / "assets"
 KIT_DIR = ROOT / "car"
+STATIC_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".ico", ".css", ".js"}
 OPS_LOCK = threading.Lock()
 VERBOSE = False
 BACKUP_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -953,7 +956,23 @@ class Handler(BaseHTTPRequestHandler):
                 job_id = (query.get("id") or [""])[0]
                 self._json(200, rso.command_job_status(job_id))
             elif path == "/favicon.ico":
-                self._send(204, b"", "image/x-icon")
+                icon = ASSETS_DIR / "icon.ico"
+                if icon.is_file():
+                    self._send(200, icon.read_bytes(), "image/x-icon")
+                else:
+                    self._send(204, b"", "image/x-icon")
+            elif path.startswith("/assets/"):
+                rel = path[len("/assets/"):]
+                if not rel or rel.startswith("/") or "\\" in rel or ".." in rel:
+                    self._json(404, {"ok": False, "error": "not found"})
+                    return
+                target = (ASSETS_DIR / rel).resolve()
+                if (not target.is_file() or ASSETS_DIR.resolve() not in target.parents
+                        or target.suffix.lower() not in STATIC_EXTS):
+                    self._json(404, {"ok": False, "error": "not found"})
+                    return
+                ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                self._send(200, target.read_bytes(), ctype)
             else:
                 self._json(404, {"ok": False, "error": "not found"})
         except Exception as exc:  # noqa: BLE001
