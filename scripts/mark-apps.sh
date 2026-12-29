@@ -466,6 +466,7 @@ feature_on(){
                  if [ -f /home/tesla/mark-models.sh ]; then
                    if sh /home/tesla/mark-models.sh install; then
                      sh /home/tesla/mark-models.sh register
+                     clean_webapps_overlay
                      sh /home/tesla/mark-models.sh start
                    else echo "!! 安装未完成：安装包可能没下完整，再点一次「安装启动」会自动续传补齐"; fi
                  else echo "!! 缺少 /home/tesla/mark-models.sh，请先在网页端重新上传"; fi ;;
@@ -521,6 +522,7 @@ feature_off(){
     lanesmooth)  echo ">> 回退 SR 显示增强到原版"; apv_off ;;
     mgr)         echo ">> 停止车辆模型管理器并移除桌面图标（重启 UI 刷新）"
                  [ -f /home/tesla/mark-models.sh ] && sh /home/tesla/mark-models.sh stop
+                 clean_webapps_overlay
                  rm -rf /usr/tesla/UI/assets/web-apps/tesla.apvizmodels
                  sv restart qtcar >/dev/null 2>&1; sleep 10 ;;
     usbroot)     echo "!! 面板基础通道不可删除（删除会导致网页端失联）"; return 1 ;;
@@ -556,10 +558,39 @@ snapshot_one(){
   return 1
 }
 
+# 车辆模型管理器 register.sh 曾 rm -rf /run/thirdparty/web-apps 后叠挂空 bind，
+# 产生 /thirdparty/web-apps//deleted 空层盖住 /usr/tesla/UI/assets/web-apps，
+# 导致 Box 商店、工具箱等所有图标同时消失。此处只卸载这类异常叠挂层，
+# 保留 PlaidBox 的 /run/appstore/merged-webapps 层，并把模型管理器图标直接落在可见层。
+clean_webapps_overlay(){
+  n=0
+  while [ "$n" -lt 8 ]; do
+    top="$(awk '$5=="/usr/tesla/UI/assets/web-apps" {print}' /proc/self/mountinfo | tail -1)"
+    [ -n "$top" ] || break
+    r="$(echo "$top" | awk '{print $4}')"
+    case "$r" in
+      /appstore/merged-webapps) break ;;
+      *thirdparty/web-apps*)
+        umount -l /usr/tesla/UI/assets/web-apps 2>/dev/null || break
+        n=$((n+1)) ;;
+      *) break ;;
+    esac
+  done
+  if [ -d /home/thirdparty/apviz-models/webapp/tesla.apvizmodels ] &&
+     [ -d "$WEBAPPS" ] && [ ! -d "$WEBAPPS/tesla.apvizmodels" ]; then
+    cp -a /home/thirdparty/apviz-models/webapp/tesla.apvizmodels "$WEBAPPS/tesla.apvizmodels" 2>/dev/null
+    chmod -R a+rX "$WEBAPPS/tesla.apvizmodels" 2>/dev/null
+  fi
+  [ "$n" -gt 0 ] && echo ">> 已清理 $n 层异常叠挂，恢复 Box 商店与工具箱图标"
+  return 0
+}
+
 # 车机功能栏最上层是独立叠加层（/usr/tesla/UI/assets/web-apps），PlaidBox sync 只更新
 # /run/appstore/merged-webapps；每次装/删后必须把已装应用同步到可见层，图标才会出现/消失。
 sync_visible_apps(){
+  clean_webapps_overlay
   /bin/bash "$CTL" sync >/dev/null 2>&1
+  clean_webapps_overlay
   MERGED=/run/appstore/merged-webapps
   mkdir -p "$WEBAPPS"
   # 必须从 PlaidBox 生成的 merged 层同步：里面 webapp.json 端口、config 与 bridge.js
