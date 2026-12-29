@@ -612,6 +612,11 @@ select.text-input{font-family:inherit;font-size:12.5px;appearance:none;cursor:po
 .ai-confirm{display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.55;color:#fbbf24;margin:10px 0;padding:10px;border-radius:9px;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.3)}
 .ai-log{font:11px/1.6 var(--mono);background:var(--inset);border:1px solid var(--line-soft);border-radius:8px;padding:9px;max-height:180px;overflow:auto;white-space:pre-wrap;color:#cbd5e1}
 .ai-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sponsor-card{border-color:rgba(16,185,129,.34);background:linear-gradient(180deg,rgba(16,185,129,.08),rgba(16,185,129,.02))}
+.sponsor-qr{display:block;width:100%;max-width:220px;margin:8px auto 10px;border-radius:12px;border:1px solid rgba(255,255,255,.14);cursor:zoom-in;background:#fff}
+.sponsor-note{font-size:12px;line-height:1.6;color:var(--muted);text-align:center;margin:0 0 8px}
+.sponsor-remark{display:inline-block;font:600 11.5px/1.5 var(--mono);color:#7fe3a5;background:rgba(47,209,115,.1);border:1px solid rgba(47,209,115,.28);border-radius:7px;padding:4px 9px;margin:0 auto}
+.sponsor-modal-qr{display:block;width:min(330px,70vw);margin:10px auto;border-radius:12px;background:#fff}
 
 
 .rs-keyimg{width:18px;height:18px;border-radius:5px;vertical-align:-5px;margin-right:7px;background:#0b0e14}
@@ -667,6 +672,7 @@ select.text-input{font-family:inherit;font-size:12.5px;appearance:none;cursor:po
       </div>
     </div>
     <div class="top-status" id="topStatus"></div>
+    <button type="button" class="btn ghost sm" data-action="sponsor-open" style="margin-left:10px;flex:none">❤ 赞赏支持</button>
   </div>
 </header>
 
@@ -790,6 +796,18 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
           <span class="tag" id="verifyTag">固定标记</span>
         </div>
         <div id="verifyBox"></div>
+      </section>
+
+      <section class="card sponsor-card" id="sponsorCard">
+        <div class="card-head">
+          <div class="card-title"><h2 class="sm-h">❤ 赞赏支持 · 开源持续更新</h2></div>
+          <button class="btn ghost xs" data-action="sponsor-open">放大</button>
+        </div>
+        <img class="sponsor-qr" src="assets/sponsor-qr.jpg" alt="微信赞赏码" data-action="sponsor-open">
+        <p class="sponsor-note">扫码赞赏支持开源项目<br>备注：<span class="sponsor-remark">赞助token持久更新开源</span></p>
+        <div class="ai-actions" style="justify-content:center">
+          <button class="btn ghost xs" data-action="copy" data-label="赞助备注" data-copy="赞助token持久更新开源">复制备注</button>
+        </div>
       </section>
 
       <section class="card">
@@ -2236,6 +2254,20 @@ function renderModal() {
   const root = $("#modalRoot"); if (!root) return;
   if (!S.modal) { root.innerHTML = ""; document.body.classList.remove("modal-open"); return; }
   document.body.classList.add("modal-open");
+
+  if (S.modal.type === "sponsor") {
+    root.innerHTML =
+      '<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true">' +
+        '<div class="modal-head"><div class="modal-ic">❤</div><div><h3>赞赏支持 · 赞助 token 持久更新开源</h3><p>微信扫码赞赏，备注「赞助token持久更新开源」，用于持续维护与更新开源功能。</p></div></div>' +
+        '<img class="sponsor-modal-qr" src="assets/sponsor-qr.jpg" alt="微信赞赏码">' +
+        '<div style="text-align:center;margin:8px 0 14px"><span class="sponsor-remark">赞助token持久更新开源</span></div>' +
+        '<div class="modal-actions" style="justify-content:center">' +
+          '<button type="button" class="btn ghost" data-action="copy" data-label="赞助备注" data-copy="赞助token持久更新开源">复制备注</button>' +
+          '<button type="button" class="btn primary" data-action="modal-close">关闭</button>' +
+        '</div>' +
+      '</div></div>';
+    return;
+  }
 
   if (S.modal.type === "rs-confirm") {
     const m = S.modal;
@@ -5471,6 +5503,7 @@ function bindEvents() {
       case "ai-reformat": aiReformat(); break;
       case "ai-goto-guide": switchTab("guide"); break;
       case "ai-copy-report": copyText((aiState().diag && aiState().diag.report) || "", "AI 刷机诊断报告"); break;
+      case "sponsor-open": S.modal = { type: "sponsor" }; renderModal(); break;
       case "restore": case "restore-quick": openRestoreModal(el.dataset.id); break;
       case "pick-restore-device":
         if (S.modal && S.modal.type === "restore") { S.modal.deviceId = el.dataset.id; renderModal(); }
