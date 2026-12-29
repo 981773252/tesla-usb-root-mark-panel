@@ -3883,6 +3883,7 @@ const RS_MODELS = [
     ] },
   { car: "MODEL_Y", offline: true, repo: "https://github.com/arc10/ARC10_ModelY_Offline",
     title: "特斯拉 Model Y · ARC 10 离线模型（10 款）", note: "在上方点「在线安装 ARC 10 模型」后即可在本车型分类下勾选；另一车型下标注「不适配」不可选",
+    previewBase: "assets/arc10/thumbs/model_y/models/",
     models: [
       { id: "arcyr9", short: "r9", name: "赤影 R9 · 全包围仿赛", version: "0.9", files: 53, mb: 0.71 },
       { id: "arcyn7", short: "n7", name: "青蜂 N7 · 裸式街车", version: "0.9", files: 53, mb: 0.72 },
@@ -3897,6 +3898,7 @@ const RS_MODELS = [
     ] },
   { car: "MODEL_3", offline: true, repo: "https://github.com/arc10/ARC10_Model3_Offline",
     title: "特斯拉 Model 3 · ARC 10 离线模型（10 款）", note: "在上方点「在线安装 ARC 10 模型」后即可在本车型分类下勾选；另一车型下标注「不适配」不可选",
+    previewBase: "assets/arc10/thumbs/model3/models/",
     models: [
       { id: "arc3r9", short: "r9", name: "赤影 R9 · 全包围仿赛", version: "0.9", files: 30, mb: 0.70 },
       { id: "arc3n7", short: "n7", name: "青蜂 N7 · 裸式街车", version: "0.9", files: 30, mb: 0.71 },
@@ -3986,15 +3988,16 @@ function rsRenderModels() {
         : pick.r.car === "MODEL_Y"
         ? [["shot_lights", "大灯"], ["shot_brake", "刹车"], ["shot_turn", "转向"], ["shot_reverse", "倒车"], ["shot_doors", "车门"], ["shot_flaps", "前后备箱"]]
         : [["shot_closed", "闭合"], ["shot_open", "打开"], ["shot_wheel", "轮毂"], ["shot_side", "侧面"], ["shot_top", "俯视"]];
+      const slim = !!pick.r.previewBase && pick.r.previewBase.includes("/thumbs/");
       pv.innerHTML = '<div class="rs-pvhead">◆ ' + rsH(pick.m.name) +
-          ' <span class="tag">' + rsH(pick.m.version) + '</span> <span class="muted" style="font-size:11.5px">' + rsH(pick.r.title) + ' · 环绕预览</span></div>' +
-        '<div class="rs-pvmain"><img src="' + rsH(base + "spin_" + String(idx).padStart(2, "0") + ".jpg") +
+          ' <span class="tag">' + rsH(pick.m.version) + '</span> <span class="muted" style="font-size:11.5px">' + rsH(pick.r.title) + ' · ' + (slim ? '模型缩略图' : '环绕预览') + '</span></div>' +
+        '<div class="rs-pvmain"><img src="' + rsH(base + (slim ? "spin_00.jpg" : "spin_" + String(idx).padStart(2, "0") + ".jpg")) +
           '" alt="模型预览" onerror="this.style.display=\'none\'"></div>' +
-        '<div class="rs-pvthumbs">' + angles.map((t, k) =>
+        (slim ? '' : '<div class="rs-pvthumbs">' + angles.map((t, k) =>
           '<img class="' + (k === ang ? "sel" : "") + '" data-action="rs-models-angle" data-angle="' + k +
           '" src="' + rsH(base + "spin_" + String(t).padStart(2, "0") + ".jpg") + '" alt="' + (t * 5) + '度" loading="lazy">').join("") + '</div>' +
         '<div class="rs-pvshots">' + shots.map((x) =>
-          '<figure><img src="' + rsH(base + x[0] + ".jpg") + '" alt="" loading="lazy" onerror="this.style.display=\'none\'"><figcaption>' + rsH(x[1]) + '</figcaption></figure>').join("") + '</div>';
+          '<figure><img src="' + rsH(base + x[0] + ".jpg") + '" alt="" loading="lazy" onerror="this.style.display=\'none\'"><figcaption>' + rsH(x[1]) + '</figcaption></figure>').join("") + '</div>');
     }
   }
   const st = $("#rsModelsState");
