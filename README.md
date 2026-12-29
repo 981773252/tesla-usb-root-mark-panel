@@ -65,7 +65,7 @@ Tesla-USB-Root/
 
 | 系统              | 一键安装                                                                                      | 说明                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Windows 10 / 11（**免装 Python，推荐**） | 下载 `Tesla-Mark-Panel-Windows-免Python.zip`（约 11 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内含官方 Windows 嵌入式 Python 3.12.9，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；干净电脑也能直接跑 |
+| Windows 10 / 11（**免装 Python，推荐**） | 下载 `Tesla-Mark-Panel-Windows-NoPython.zip`（约 11 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内含官方 Windows 嵌入式 Python 3.12.9，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；干净电脑也能直接跑 |
 | Windows（已装 Python 3.9+，单文件） | 双击 `Tesla-Mark-Panel-Setup-Windows.bat`（约 0.6 MB） | 单文件自解压安装器（内嵌完整源码 ZIP，含 CRC 校验），需电脑已装 Python 3.9+ 并加入 PATH |
 | macOS | 打开 `Tesla-Mark-Panel-Mac.dmg`（约 0.9 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+ |
 
