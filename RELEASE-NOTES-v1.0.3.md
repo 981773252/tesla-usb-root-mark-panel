@@ -7,11 +7,10 @@
 - **车机 App 内也有车型选择栏**：定制版 `apviz-modelsd` 源码（`apviz-app-patch/`）支持 App 内切换 Model Y / Model 3、原厂双选项，保留 `requires.cars` 不适配过滤。
 - **P 档限制解除**：`VAPI_shiftState` 包装 + `APVIZ_PARK_FREE=1`，驻车可自由切换模型；SR 显示增强与自定义模型共用挂载互斥已明确提示。
 
-### 二、ARC 10 离线模型（新增 20 款）
-- 本地化 **Model Y 10 款 + Model 3 10 款**（共 20 款、852 个资源文件、1580 张环绕预览图）。
-- 网页端「⑦ 车辆模型」新增两条 ARC 10 车型栏、本地预览图与一键导入；车机端 `arc10-install.sh` 一键导入。
-- 打包脚本 `build-arc10-bundle.py`、车机 App 编译脚本 `build-apviz-app.sh` + Ubuntu noble 工具链、`apply-arc10-and-app.sh` 明日实车一键部署脚本已就位。
-- **ARC 10 离线模型、1580 张预览图与编译工具链已直接整合进 Windows / macOS 安装包**，下载一次即可离线使用，无需额外下载或解压多个附件。
+### 二、ARC 10 模型（新增 20 款，软件内一键安装 / 删除）
+- 支持 **Model Y 10 款 + Model 3 10 款**（共 20 款、852 个资源文件）；预览图在线从原项目仓库加载，不占安装包体积。
+- 网页端「⑦ 车辆模型」新增 **「在线安装 ARC 10 模型」** 与 **「删除 ARC 10 模型」** 按钮：点击后车机端 `arc10-install.sh` 自动从项目仓库拉取模型包安装或清理，无需手动传包、无需解压。
+- 车机定制版「车辆模型」App（车型选择栏、原厂 Model Y / Model 3 双选项、保留不适配过滤）由维护端直接部署进车机应用，**用户端无需编译工具链、无需自行编译安装**。
 
 ### 三、功能与稳定性修复
 - 回退 FSD，仅保留行车观影补丁；放弃官方 Grok（后端按 VIN / 区域拒绝 `grok access forbidden`）。
@@ -24,13 +23,13 @@
 2. **移除易被 Defender 误报的 base64 + `-EncodedCommand` 自解压代码**：改为明文 PowerShell 下载解压，降低「Windows 已保护你的电脑 / 文件被隔离」概率。
 3. **嵌入式 Python 环境隔离**：启动前清空外部 `PYTHONHOME` / `PYTHONPATH`，设置 `PYTHONUTF8=1`，避免与已装 Python 冲突导致闪退。
 4. **批处理统一 UTF-8 BOM + CRLF**：修复中文 Windows 代码页导致的乱码与路径解析失败；安装失败写日志到 `%TEMP%\TeslaMarkPanel-launch.log`。
-5. **整合为单包**：把 ARC 10 离线模型、预览图与编译工具链合并进 Windows / macOS 安装包，避免多附件下载不全导致功能缺失；Windows 仍内嵌官方 Python 3.12.9，不再因缺运行环境失败。
+5. **安装包保持精简**：不含 82 MB 编译工具链、47.5 MB 模型包与大量预览图，ARC 10 模型与车机 App 均在软件内一键安装/删除；Windows 仍内嵌官方 Python 3.12.9，不再因缺运行环境失败。
 
 ### 五、下载与安装（只需下载对应系统的一个包）
 | 系统 | 下载 | 说明 |
 | --- | --- | --- |
-| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.3.zip`（约 230 MB） | 解压后双击 `Tesla-Mark-Panel\INSTALL-Windows.bat`，**无需安装 Python**；已含 ARC 10 离线模型、1580 张预览图与编译工具链，自动创建桌面图标 |
-| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.3.dmg`（约 229 MB） | 拖进「应用程序」或双击 `INSTALL-Mac.command`；同样已含全部离线资源；需系统 Python 3.9+ |
+| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.3.zip`（约 14 MB） | 解压后双击 `Tesla-Mark-Panel\INSTALL-Windows.bat`，**无需安装 Python**；内嵌官方 Python 3.12.9，自动创建桌面图标；进软件「⑦ 车辆模型」在线安装/删除 ARC 10 |
+| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.3.dmg`（约 3.4 MB） | 拖进「应用程序」或双击 `INSTALL-Mac.command`；需系统 Python 3.9+；同样在软件内在线安装/删除 ARC 10 |
 
 > 若 Windows 仍提示安全拦截：右键 `.bat` → 属性 → 解除锁定，或点「更多信息 → 仍要运行」；程序仅监听 `127.0.0.1`，不联网上传任何车辆数据。
 
