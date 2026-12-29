@@ -1131,3 +1131,26 @@ def ai_write(body) -> dict:
         "ok": True, "total": len(plan), "success": ok_n, "failed": bad_n, "results": results,
         "message": f"写入完成：成功 {ok_n}，失败 {bad_n}",
     }
+
+
+def push_arc10_bundle(local_path: str) -> dict:
+    """把 ARC10 离线模型数据包（约 48 MB）直接推送到车机 /tmp/arc10-bundle.tar.gz。"""
+    if not _tunnel_ready():
+        return {"ok": False, "error": _tunnel_error()}
+    if not local_path or not os.path.isfile(local_path):
+        return {"ok": False, "error": "本地找不到 ARC10 数据包"}
+    try:
+        data = Path(local_path).read_bytes()
+    except OSError as exc:
+        return {"ok": False, "error": f"读取本地数据包失败：{exc}"}
+    remote = "/tmp/arc10-bundle.tar.gz"
+    tmp = remote + ".trs_new"
+    up = rsk.ssh_raw("cat > " + rsk.shq(tmp), timeout=300, input_bytes=data)
+    if up["rc"] != 0:
+        msg = (up["stderr"] or up["stdout"] or b"").decode("utf-8", "replace").strip()
+        return {"ok": False, "error": "上传失败：" + (msg[:200] or "ssh 返回非零")}
+    mv = rsk.ssh_raw("mv -f " + rsk.shq(tmp) + " " + rsk.shq(remote), timeout=30)
+    if mv["rc"] != 0:
+        return {"ok": False, "error": "数据包落盘失败"}
+    return {"ok": True, "path": remote, "size": len(data),
+            "message": f"已推送 ARC 10 离线包 {len(data) / 1048576:.1f} MB"}
