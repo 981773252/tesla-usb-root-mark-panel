@@ -839,8 +839,7 @@ ASSET_RELEASE_BASE = os.environ.get(
 ASSET_CACHE = Path(os.environ.get("TESLA_ASSET_CACHE") or (Path.home() / ".tesla-mark-panel-cache"))
 LARGE_ASSETS = {
     "bundle": {"rel": "arc10/arc10-bundle.tar.gz", "remote": "arc10-bundle.tar.gz", "min_bytes": 20_000_000},
-    "toolchain": {"rel": "apviz-toolchain.tar.gz", "remote": "apviz-toolchain.tar.gz", "min_bytes": 40_000_000},
-    "preview": {"rel": "arc10/preview", "remote": "arc10-preview.zip", "min_bytes": 20_000_000},
+    "preview": {"rel": "arc10/preview", "remote": "arc10-preview.zip", "min_bytes": 2_000_000},
 }
 
 
@@ -926,17 +925,20 @@ def api_assets_ensure(body: dict):
 
 
 def api_arc10_install(body: dict):
-    """推送 ARC10 Model 3 / Model Y 离线包（各 10 款）到车机并导入「车辆模型」App。"""
-    asset = ensure_large_asset("bundle")
-    if not asset.get("ok"):
-        return 400, {"ok": False, "error": asset.get("error"), "download_url": asset.get("download_url")}
-    pushed = rso.push_arc10_bundle(asset["path"])
-    if not pushed.get("ok"):
-        return 400, pushed
-    run = rso.start_command("sh /home/tesla/arc10-install.sh", 300)
+    """在软件里一键在线安装 ARC10 Model 3 / Model Y 各 10 款到车机「车辆模型」App。"""
+    run = rso.start_command("sh /home/tesla/arc10-install.sh", 600)
     return (200 if run.get("ok") else 400), {
-        "ok": run.get("ok"), "push": pushed, "exec": run,
-        "message": (asset.get("message") or "") + "；" + (pushed.get("message") or "") + "；" + (run.get("message") or "导入任务已启动"),
+        "ok": run.get("ok"), "exec": run,
+        "message": run.get("message") or "ARC10 在线安装任务已启动，完成后打开车机「车辆模型」即可看到 20 款模型",
+    }
+
+
+def api_arc10_remove(body: dict):
+    """在软件里一键删除 ARC10 Model 3 / Model Y 共 20 款模型。"""
+    run = rso.start_command("sh /home/tesla/arc10-install.sh remove", 120)
+    return (200 if run.get("ok") else 400), {
+        "ok": run.get("ok"), "exec": run,
+        "message": run.get("message") or "ARC10 模型删除任务已启动",
     }
 
 
@@ -975,6 +977,7 @@ ROUTES = {
     "/api/rootssh/ai/match": api_rootssh_ai_match,
     "/api/rootssh/ai/write": api_rootssh_ai_write,
     "/api/arc10/install": api_arc10_install,
+    "/api/arc10/remove": api_arc10_remove,
     "/api/assets/ensure": api_assets_ensure,
 }
 
