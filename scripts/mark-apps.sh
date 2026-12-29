@@ -79,6 +79,15 @@ $CG 48058333 6 e86e1858ff40 31c090909040
 $CG 48058341 6 750484c07455 eb5984c07455
 $CG 48203909 6 e8e6f155ff4c e8c6f155ff4c
 "
+# 行车喇叭 / 自定义喇叭音效（Bu-TianLie/coilshift-repo horn-in-drive + boombox-in-drive）
+# INFOZ 2026.26.200.11 按符号重定位后的 5 处新增补丁；依赖 THEATER_SITES 的外放扬声器基础门控
+HORN_SITES="
+$CG 48198667 5 e840f455ff 31c0909090
+$CG 48211545 5 e852ca55ff b801000000
+$CG 48169201 5 e8ea2651ff e83a6d5cff
+$CG 48169684 5 e8072551ff e8576b5cff
+$CG 48169704 5 e8f32451ff e8436b5cff
+"
 # FSD 控制权：GUI 12 处 + VAPI 16 处（INFOZ 2026.26.200.11，逐点刷入/回退，不整库卸载）
 FSDCONTROL_SITES="
 $CG 47040880 5 55534883ec b001c39090
@@ -138,7 +147,7 @@ make_hl_patched(){
 load_relocated_sites(){
   SCONF=$BUNDLE/sites.conf
   [ -f "$SCONF" ] || return 0
-  for k in SUMMON_SITES AUTOSHIFT_SITES LIVECAM_GUI_SITES LIVECAM_SRV_SITES THEATER_SITES FSDCONTROL_SITES; do
+  for k in SUMMON_SITES AUTOSHIFT_SITES LIVECAM_GUI_SITES LIVECAM_SRV_SITES THEATER_SITES HORN_SITES FSDCONTROL_SITES; do
     v=$(sed -n "s/^${k}=//p" "$SCONF" | head -1)
     [ -n "$v" ] && eval "$k=\"\$v\""
   done
@@ -272,7 +281,7 @@ apps_status(){
 }
 
 # ---------- 之前装过的功能 / 补丁仓库（面板 ② 配置表直接开关） ----------
-FEATURE_IDS="autoshift fsdcontrol summon theater livecam-car sentry wifihotspot lanesmooth mgr usbroot"
+FEATURE_IDS="autoshift fsdcontrol summon theater horn livecam-car sentry wifihotspot lanesmooth mgr usbroot"
 
 patch_up(){ grep -q " /car-menu/$1 " /proc/self/mountinfo 2>/dev/null; }
 # bind 挂载在 /proc/mounts 里第一列只显示底层设备，必须用 mountinfo 的 root($4)+目标($5) 判定
@@ -304,6 +313,14 @@ feature_val(){
                   mg=NO; mount_up "$CG" /usr/tesla/UI/lib/libQtCarGUI.so.1.0.0 && mg=YES
                   case "$st" in
                     on)  [ "$mg" = YES ] && echo "已刷入·生效" || echo "已刷入·未挂载" ;;
+                    off) echo "未刷入（已回退原厂）" ;;
+                    *)   echo "部分刷入·需重装" ;;
+                  esac ;;
+    horn)         st=$(sites_state "$HORN_SITES"); base=$(sites_state "$THEATER_SITES")
+                  mg=NO; mount_up "$CG" /usr/tesla/UI/lib/libQtCarGUI.so.1.0.0 && mg=YES
+                  case "$st" in
+                    on)  if [ "$base" = on ] && [ "$mg" = YES ]; then echo "已刷入·生效"
+                         else echo "已刷入·基础门控$([ "$base" = on ] && echo 正常 || echo 缺失)/$([ "$mg" = YES ] && echo 已挂载 || echo 未挂载)"; fi ;;
                     off) echo "未刷入（已回退原厂）" ;;
                     *)   echo "部分刷入·需重装" ;;
                   esac ;;
@@ -377,6 +394,14 @@ feature_on(){
                  restart_ui_if_changed "$o" ;;
     theater)    echo ">> 安装行车观影 / 剧场补丁（12 处，逐点刷入，不影响其他补丁）"
                  o=$(apply_sites "$THEATER_SITES" on) || return 1; echo "$o"
+                 ensure_patch_mounts || return 1
+                 restart_ui_if_changed "$o" ;;
+    horn)        echo ">> 安装行车喇叭 / 自定义喇叭音效补丁（5 处，INFOZ 2026.26.200.11 重定位，持久生效）"
+                 if [ "$(sites_state "$THEATER_SITES")" != on ]; then
+                   echo "   先补齐外放扬声器基础门控（剧场 12 处）"
+                   apply_sites "$THEATER_SITES" on || return 1
+                 fi
+                 o=$(apply_sites "$HORN_SITES" on) || return 1; echo "$o"
                  ensure_patch_mounts || return 1
                  restart_ui_if_changed "$o" ;;
     livecam-car) echo ">> 车侧实时摄像头 mod：刷入 GUI/服务端 8 处补丁 + 去工厂门控 + 远程录像标志"
@@ -467,6 +492,9 @@ feature_off(){
                  restart_ui_if_changed "$o" ;;
     theater)    echo ">> 回退行车观影 / 剧场补丁（12 处，仅恢复本功能原厂字节）"
                  o=$(apply_sites "$THEATER_SITES" off) || return 1; echo "$o"
+                 restart_ui_if_changed "$o" ;;
+    horn)        echo ">> 回退行车喇叭 / 自定义喇叭音效补丁（5 处，恢复原厂字节，不动其他补丁）"
+                 o=$(apply_sites "$HORN_SITES" off) || return 1; echo "$o"
                  restart_ui_if_changed "$o" ;;
     livecam-car) echo ">> 回退车侧实时摄像头 8 处补丁 + 关闭动态值整组 + 恢复工厂门控"
                  apply_sites "$LIVECAM_GUI_SITES" off || return 1
