@@ -27,17 +27,32 @@ echo "[2/4] 检查固件与补丁副本…"
 $SSH 'cat /etc/customer-version 2>/dev/null; echo "---"; ls -lh /var/car-menu/libGUI.patch /var/car-menu/libVAPI.patch /var/car-menu/libUtils.patch /var/car-menu/QtCarServer.patch 2>/dev/null'
 
 echo "[3/4] 上传 car 端脚本与补丁表…"
-$SSH 'mkdir -p /var/car-menu/mark-apps-bundle/livecam /var/car-menu/mark-apps-bundle/wifihotspot /var/car-menu/feature-state'
+$SSH 'mkdir -p /var/car-menu/mark-apps-bundle/livecam /var/car-menu/mark-apps-bundle/wifihotspot /var/car-menu/feature-state /home/tesla/patches'
 $SCP "$ROOT/scripts/mark-apps.sh"       root@$HOST:/home/tesla/mark-apps.sh
 $SCP "$ROOT/scripts/autorestore.sh"     root@$HOST:/home/tesla/autorestore.sh
 $SCP "$ROOT/scripts/mark-models.sh"     root@$HOST:/home/tesla/mark-models.sh
+$SCP "$ROOT/scripts/apviz-register.sh"  root@$HOST:/home/tesla/patches/apviz-register.sh
 $SCP "$ROOT/scripts/apviz-keepalive.sh" root@$HOST:/home/tesla/apviz-keepalive.sh
+$SCP "$ROOT/scripts/apviz-parkfree.sh"  root@$HOST:/home/tesla/apviz-parkfree.sh
+$SCP "$ROOT/scripts/apviz-bin-patch.sh" root@$HOST:/home/tesla/apviz-bin-patch.sh
+$SCP "$ROOT/scripts/apviz-catalog-fix.sh" root@$HOST:/home/tesla/apviz-catalog-fix.sh
+$SCP "$ROOT/scripts/arc10-install.sh"   root@$HOST:/home/tesla/arc10-install.sh
+$SCP "$ROOT/scripts/build-apviz-app.sh" root@$HOST:/home/tesla/build-apviz-app.sh
+$SSH 'mkdir -p /tmp/apviz-build/patch'
+$SCP "$ROOT/apviz-app-patch/"*.cpp "$ROOT/apviz-app-patch/"*.h root@$HOST:/tmp/apviz-build/patch/
 $SCP "$ROOT/patches/sites.conf"         root@$HOST:/var/car-menu/mark-apps-bundle/sites.conf
 if [ -f "$ROOT/patches/kaiser.wifihotspot-1.0.3.tpkg.tar.gz" ]; then
   $SCP "$ROOT/patches/kaiser.wifihotspot-1.0.3.tpkg.tar.gz" \
     root@$HOST:/var/car-menu/mark-apps-bundle/wifihotspot/
 fi
 
-echo "[4/4] 设置权限并打印真实功能状态…"
-$SSH 'chmod +x /home/tesla/mark-apps.sh /home/tesla/autorestore.sh /home/tesla/mark-models.sh /home/tesla/apviz-keepalive.sh; sh -n /home/tesla/mark-apps.sh && sh /home/tesla/mark-apps.sh feature status'
+echo "[4/4] 设置权限、启用模型管理器免 P 挡切换并打印真实功能状态…"
+$SSH 'chmod +x /home/tesla/mark-apps.sh /home/tesla/autorestore.sh /home/tesla/mark-models.sh /home/tesla/patches/apviz-register.sh /home/tesla/apviz-keepalive.sh /home/tesla/apviz-parkfree.sh /home/tesla/apviz-bin-patch.sh /home/tesla/apviz-catalog-fix.sh /home/tesla/arc10-install.sh /home/tesla/build-apviz-app.sh
+# 保存原版 lv（仅首次、且尚未被包装覆盖时）
+if [ ! -f /home/tesla/lv.real ] && ! grep -q " /usr/local/bin/lv " /proc/mounts; then cp -a /usr/local/bin/lv /home/tesla/lv.real; fi
+touch /home/tesla/apviz-allow-drive-switch
+[ -f /home/tesla/apviz-parkfree.sh ] && sh /home/tesla/apviz-parkfree.sh
+[ -f /home/tesla/apviz-bin-patch.sh ] && sh /home/tesla/apviz-bin-patch.sh
+[ -f /home/tesla/apviz-catalog-fix.sh ] && sh /home/tesla/apviz-catalog-fix.sh
+sh -n /home/tesla/mark-apps.sh && sh /home/tesla/mark-apps.sh feature status'
 echo "完成。现在回到网页端「② 车机配置开关 / ③ 应用与快捷开关」逐个安装即可。"
