@@ -224,7 +224,7 @@ def build_windows_bundled(zip_path: Path) -> Path | None:
     runtime_zip = DIST / "_python_embed.zip"
     if not runtime_zip.is_file():
         return None
-    out = DIST / "Tesla-Mark-Panel-Windows-免Python.zip"
+    out = DIST / "Tesla-Mark-Panel-Windows-NoPython.zip"
     with zipfile.ZipFile(zip_path) as src, zipfile.ZipFile(runtime_zip) as rt, \
             zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as dst:
         for info in src.infolist():
