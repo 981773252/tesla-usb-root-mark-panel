@@ -668,7 +668,165 @@ def api_rootssh_ai_write(body: dict):
     return (200 if res.get("ok") else 400), res
 
 
+# --------------------------------------------------------------------------- #
+# AI 刷机助手：诊断 → 自动修复 → 重新写入（仅作用于用户明确选中的外置 U 盘）
+# --------------------------------------------------------------------------- #
+AI_FIX_HINTS = {
+    "external": ("不是外置 USB 磁盘", "请换一个 U 盘，并直接插到电脑主板 USB 口；不要用读卡器、扩展坞或虚拟磁盘。", False),
+    "sector": ("逻辑扇区不是 512 字节", "部分 4Kn / 先进格式 U 盘不满足仓库要求，请换用 512 字节逻辑扇区的普通 U 盘。", False),
+    "mbr": ("分区表是 GPT 而不是 MBR", "可让助手在双重确认后把这块 U 盘重建为 MBR 布局（会清空 U 盘数据）。", True),
+    "tail": ("磁盘末尾没有未分配空间", "N-2 扇区被分区占用。可让助手重建为 MBR + 4G FAT32，尾部留出空闲（会清空 U 盘数据）。", True),
+}
+
+
+def _ai_diagnose(device_id: str, last_error: str = "") -> dict:
+    devices, enum_error = core.safe_enumerate_devices(force=True)
+    device = next((d for d in devices if d["id"] == device_id), None) if device_id else None
+    privileged = core.is_privileged()
+    causes = []
+    steps = []
+    need_reformat = False
+
+    if enum_error:
+        causes.append({"title": "设备枚举异常", "detail": enum_error, "fix": "重插 U 盘后点「重新检测」。", "auto": False})
+    if not privileged:
+        causes.append({"title": "尚未获得管理员权限", "detail": core.elevation_info().get("label", ""),
+                       "fix": "写入需要系统管理员授权；弹窗出现时点「允许 / 输入密码」。", "auto": False})
+    if device is None:
+        causes.append({"title": "未选中有效的外置 U 盘", "detail": "请先在「① 选择 U 盘」中选中目标盘并点刷新。",
+                       "fix": "重新插拔 U 盘，确认系统能识别到它。", "auto": False})
+    else:
+        active = core.find_active_backup(device)
+        if active:
+            causes.append({"title": "该 U 盘有未恢复的写入记录", "detail": f"备份 {active.get('id')}，N-2 扇区当前是负载。",
+                           "fix": "先在「备份与恢复」中恢复原扇区，再重新刷入；否则会把负载误当成原始扇区备份。", "auto": False})
+        if device["mounted"]:
+            causes.append({"title": "U 盘卷正在被系统占用", "detail": "挂载点：" + ", ".join(device["mount_points"]),
+                           "fix": "关闭打开该 U 盘的文件窗口；助手可自动卸载卷。", "auto": True})
+        for check in device["checks"]:
+            if not check["ok"]:
+                title, fix, auto = AI_FIX_HINTS.get(check["key"], (check["label"], check["detail"], False))
+                need_reformat = need_reformat or auto
+                causes.append({"title": title, "detail": check["detail"], "fix": fix, "auto": auto})
+    if last_error:
+        causes.append({"title": "上次写入报错", "detail": last_error[:400],
+                       "fix": "按上面的诊断修复后，助手会自动备份 N-2 并重新逐字节校验写入。", "auto": True})
+
+    if not causes and device:
+        steps = [
+            {"title": "预检全部通过", "detail": f"{device['name']} · {device['size_human']} · {device['scheme']} · 512B · 末尾空闲 {device['free_tail_human']}", "state": "ok"},
+            {"title": "自动备份原始 N-2 扇区", "detail": "写入前先保存原始 512 字节，随时可一键恢复", "state": "wait"},
+            {"title": "写入 512 字节负载并回读校验", "detail": "逐字节比对 SHA-256，失败自动标记需恢复", "state": "wait"},
+        ]
+    else:
+        steps = [{"title": "定位问题", "detail": c["title"] + "：" + c["detail"], "state": "warn"} for c in causes[:4]]
+        if device and need_reformat:
+            steps.append({"title": "一键重建 MBR 布局（需二次确认）", "detail": "只处理选中的外置 U 盘，创建 4G FAT32 分区并保留尾部未分配空间；U 盘数据会被清空", "state": "action"})
+
+    report = [
+        "【Tesla USB Root · AI 刷机诊断报告】",
+        f"系统：{core.platform_label()}｜管理员权限：{privileged}｜枚举错误：{enum_error or '无'}",
+        f"设备：{device['name'] if device else '未选中'} ({device_id or '空'})",
+    ]
+    if device:
+        report += [
+            f"容量：{device['size_human']}｜扇区：{device['sector_size']}B｜方案：{device['scheme']}｜末尾空闲：{device['free_tail_human']}",
+            "预检：" + "；".join(f"{c['label']}={'通过' if c['ok'] else '失败'}（{c['detail']}）" for c in device["checks"]),
+            f"挂载：{device['mounted']}｜未恢复备份：{bool(core.find_active_backup(device))}",
+        ]
+    if last_error:
+        report.append("上次错误：" + last_error[:400])
+    report.append("已定位问题：" + ("；".join(c["title"] for c in causes) if causes else "无，可直接写入"))
+
+    os_name = platform.system()
+    reformat_cmd = ("diskutil partitionDisk /dev/diskN 1 MBR \"MS-DOS FAT32\" TESLA 4G" if os_name == "Darwin"
+                    else "diskpart → select disk N → clean → convert mbr → create partition primary size=4096 → format fs=fat32 quick label=TESLA")
+    return {
+        "ok": True,
+        "device": None if device is None else {k: device[k] for k in
+            ("id", "node", "name", "size_human", "sector_size", "scheme", "eligible",
+             "mounted", "mount_points", "free_tail_human", "target_sector", "reasons")},
+        "privileged": privileged,
+        "causes": causes,
+        "steps": steps,
+        "need_reformat": need_reformat,
+        "reformat_command": reformat_cmd,
+        "can_auto": bool(device and (device["eligible"] or device["mounted"] or need_reformat)),
+        "report": "\n".join(report),
+    }
+
+
+def api_ai_assist(body: dict):
+    action = body.get("action") or "diagnose"
+    device_id = body.get("device_id")
+    command = body.get("command")
+    mode = body.get("mode") if body.get("mode") in ("marker", "custom") else "custom"
+    last_error = str(body.get("last_error") or "")
+
+    if action == "diagnose":
+        return 200, _ai_diagnose(device_id, last_error)
+    if action not in ("auto", "reformat"):
+        return 400, {"ok": False, "error": "未知操作"}
+
+    logs = []
+
+    def _unmount(target_id: str):
+        code, obj = api_unmount({"device_id": target_id})
+        logs.append({"stage": "卸载卷", "ok": code == 200, "detail": obj.get("message") or obj.get("error") or ""})
+        return code == 200
+
+    if action == "reformat":
+        if body.get("confirm_reformat") is not True:
+            return 400, {"ok": False, "error": "请先勾选「我已备份 U 盘数据，确认重建分区」", "diagnosis": _ai_diagnose(device_id, last_error)}
+        diag = _ai_diagnose(device_id, last_error)
+        dev = diag.get("device")
+        if not dev or not diag["need_reformat"]:
+            return 400, {"ok": False, "error": "当前选中的设备不需要重建分区", "diagnosis": diag}
+        if not OPS_LOCK.acquire(blocking=False):
+            return 409, {"ok": False, "error": "已有写入或恢复操作正在进行，请稍候"}
+        try:
+            args = ["reformat", "--confirm-phrase", "FORMAT-USB", "--device", dev["node"],
+                    "--result-file", str(core.BACKUP_ROOT / f".reformat_{uuid.uuid4().hex}.json")]
+            if platform.system() == "Windows":
+                args += ["--disk", dev["id"][4:] if dev["id"].startswith("disk") else ""]
+            _, message = core.run_privileged_helper(args)
+            logs.append({"stage": "重建 MBR 布局", "ok": True, "detail": message or "已完成"})
+        except Exception as exc:  # noqa: BLE001
+            logs.append({"stage": "重建 MBR 布局", "ok": False, "detail": str(exc)})
+            return 500, {"ok": False, "error": f"重建失败：{exc}", "logs": logs}
+        finally:
+            OPS_LOCK.release()
+        diag = _ai_diagnose(device_id, "")
+        return 200, {"ok": bool(diag["device"] and diag["device"]["eligible"]),
+                     "diagnosis": diag, "logs": logs,
+                     "error": None if diag["device"] and diag["device"]["eligible"] else "重建后预检仍未通过，请查看诊断"}
+
+    # action == auto：诊断 → 自动卸载 → 若可写则直接重试写入
+    diag = _ai_diagnose(device_id, last_error)
+    dev = diag.get("device")
+    if not dev:
+        return 400, {"ok": False, "error": "请先选中 U 盘", "diagnosis": diag, "logs": logs}
+    active = core.find_active_backup(dev)
+    if active:
+        return 409, {"ok": False, "error": "该 U 盘存在未恢复的写入记录，请先在「备份与恢复」恢复原扇区", "diagnosis": diag, "logs": logs}
+    if dev["mounted"]:
+        _unmount(device_id)
+    diag = _ai_diagnose(device_id, "")
+    dev = diag.get("device")
+    if not dev or not dev["eligible"]:
+        return 200, {"ok": False, "need_reformat": diag["need_reformat"], "diagnosis": diag, "logs": logs,
+                     "error": "自动修复后仍无法写入；如提示需要重建分区，请备份后勾选确认让助手重建"}
+    if not command:
+        return 400, {"ok": False, "error": "缺少写入命令，请先在「② 配置写入命令」选择模式", "diagnosis": diag, "logs": logs}
+    code, obj = api_write({"command": command, "mode": mode, "device_id": device_id})
+    logs.append({"stage": "自动备份并写入 N-2", "ok": code == 200,
+                 "detail": (obj.get("message") or obj.get("error") or "")})
+    return code, {"ok": code == 200, "diagnosis": diag, "logs": logs, "meta": obj.get("meta"),
+                  "error": obj.get("error")}
+
+
 ROUTES = {
+    "/api/ai-assist": api_ai_assist,
     "/api/preview": api_preview,
     "/api/write": api_write,
     "/api/restore": api_restore,
