@@ -187,6 +187,21 @@ done
 # --- PlaidBox 应用商店 ---
 bash /opt/games/usr/appstore/bin/appstore-ctl.sh enable 2>&1 | tail -1
 echo THAWED > /sys/fs/cgroup/freezer/chromium/freezer.state 2>/dev/null
+# --- 补回侧载图标（PlaidBox enable 重建合并层会盖掉手工落在可见层的侧载图标）---
+if [ -d /var/car-menu/sideload-icons ]; then
+  _WEB=/usr/tesla/UI/assets/web-apps
+  _added=0
+  for _d in /var/car-menu/sideload-icons/*/; do
+    [ -d "$_d" ] || continue
+    _b=$(basename "$_d")
+    [ -d "$_WEB/$_b" ] && continue
+    cp -a "$_d" "$_WEB/$_b" 2>/dev/null && chmod -R a+rX "$_WEB/$_b" 2>/dev/null && _added=1
+  done
+  if [ "$_added" = 1 ]; then
+    echo "侧载图标已补回，重启桌面刷新"
+    /sbin/sv restart qtcar >/dev/null 2>&1 || true
+  fi
+fi
 # --- AllPlay 无线 CarPlay（/tmp 重启即失，从持久包重新展开）---
 if [ -f /var/car-menu/allplay-tesla-deploy.tar.gz ]; then
   mkdir -p /sys/fs/cgroup/memory/allplay
