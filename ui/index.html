@@ -1287,23 +1287,26 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
     <div id="rsPanelModels" class="rs-panel hidden">
       <section class="card">
         <div class="card-head">
-          <div class="card-title"><span class="step">7</span><div><h2>车辆模型</h2><p>选车型 → 选模型 → 看环绕预览；订阅后在车机「车辆模型」里下载使用</p></div></div>
+          <div class="card-title"><span class="step">7</span><div><h2>车辆模型</h2><p>选车型（Model 3 / Model Y）→ 选模型 → 看环绕预览；订阅后按车型分类，不适配的模型标注且不可选</p></div></div>
           <span class="tag" id="rsModelsState">未读取</span>
         </div>
 
         <div class="rs-cfg-appbox" style="margin-top:12px">
-          <div class="rs-info" style="margin:0 0 8px;font-weight:600;color:#e3e9f3">◆ 选择车型 · 两种底层分开管理</div>
-          <div class="rs-actions" style="margin:0 0 10px" id="rsModelsCarBtns">
-            <button type="button" class="btn primary sm" data-action="rs-models-car" data-car="MODEL_Y">焕新 Model Y（本车）</button>
-            <button type="button" class="btn ghost sm" data-action="rs-models-car" data-car="MODEL_3">Model 3</button>
+          <div class="rs-info" style="margin:0 0 8px;font-weight:600;color:#e3e9f3">◆ 车型选择（分类开关）· 切换后车机「车辆模型」只显示该车型适配模型，不适配标注且不可选</div>
+          <div class="rs-actions" style="margin:0 0 12px" id="rsModelsCarBtns">
+            <button type="button" class="btn primary sm" data-action="rs-models-car" data-car="MODEL_Y">Model Y 车型选择</button>
+            <button type="button" class="btn ghost sm" data-action="rs-models-car" data-car="MODEL_3">Model 3 车型选择</button>
+            <button type="button" class="btn ghost sm" data-action="rs-models-arc10">导入 ARC 10 离线包（Model 3 / Y 各 10 款）</button>
+            <button type="button" class="btn ghost sm" data-action="rs-models-assets">下载离线模型预览资源（首次使用）</button>
           </div>
           <div id="rsModelsRepos"></div>
+          <div id="rsModelsGroups"></div>
         </div>
 
         <div id="rsModelsPreview" class="rs-models-preview"></div>
         <pre class="rs-terminal rs-apps-out" style="margin-top:10px"></pre>
         <div class="rs-info" style="margin:10px 0 0">
-          点模型卡切换预览，下方缩略图可换角度；订阅后在车机「车辆模型」→ 模型页下载，P 挡点「使用」切换。
+          点「Model 3 车型选择 / Model Y 车型选择」会同步写入车机，重启 UI 后保持；车机「车辆模型」按所选车型分类，适配的可勾选，不适配的标注「不适配」且按钮禁用（不可选就是不可选）。
           <b>SR 显示增强与自定义模型共用同一个 ap_visualization.zip 挂载，二者互斥</b>，切模型前先回退 SR 增强。
         </div>
       </section>
@@ -3851,6 +3854,14 @@ async function rsDoProbeCfg() {
 
 /* ---------- ⑦ 车辆模型 / 功能仓库 ---------- */
 const RS_MODELS = [
+  { car: "MODEL_Y", factory: true, repo: "FACTORY_MODEL_Y",
+    title: "特斯拉 Model Y · 原厂模型（本车）", note: "由本车原厂 ap_visualization.zip 生成的 Bayberry 焕新 Y 环绕预览，无需订阅",
+    previewBase: "assets/factory-y/",
+    models: [{ id: "factory", name: "原厂 Tesla Model Y", version: "原厂", files: 0, mb: 0 }] },
+  { car: "MODEL_3", factory: true, repo: "FACTORY_MODEL_3",
+    title: "特斯拉 Model 3 · 原厂模型", note: "MCU2-Model-Manager 原厂 Model 3 环绕预览，无需订阅",
+    previewBase: "https://raw.githubusercontent.com/DooperJ/MCU2-Model-Manager/main/factory/",
+    models: [{ id: "factory", name: "原厂 Tesla Model 3", version: "原厂", files: 0, mb: 0 }] },
   { car: "MODEL_Y", repo: "https://github.com/rapRabbit/tesla-apviz-models-y",
     title: "焕新 Model Y · F1 自车模型", note: "Ego/Bayberry/Bayberry.tscn + Model_Y.gd，24 个轮毂场景已替换为 F1 轮毂",
     models: [
@@ -3858,17 +3869,47 @@ const RS_MODELS = [
       { id: "sf26", name: "F1 SF-26", version: "1.1-y1", files: 77, mb: 14.38 }
     ] },
   { car: "MODEL_3", repo: "https://github.com/Zhangtaiy/tesla-apviz-models-ty",
-    title: "Model 3 · Ty 自车模型", note: "Ego/3/Model_3.tscn + Model_3.gd；本车是焕新 Y，管理器按车型过滤，需 Y 适配版才能用",
+    title: "Model 3 · Ty 自车模型", note: "Ego/3/Model_3.tscn + Model_3.gd；需切换到「Model 3 车型选择」才可勾选，Model Y 车型下标「不适配」",
     models: [
       { id: "cybertruck", name: "Cybertruck 金属A档", version: "1.3", files: 161, mb: 12.16 },
       { id: "ae86", name: "Toyota AE86 Trueno (Initial D)", version: "1.5", files: 88, mb: 10.48 },
       { id: "harrier-gr7", name: "Harrier GR7 鹞式战斗机", version: "1.7", files: 120, mb: 16.32 }
     ] },
   { car: "MODEL_3", repo: "https://github.com/DooperJ/tesla-apviz-models",
-    title: "Model 3 · DooperJ 原版 F1 模型", note: "模型管理器作者的原仓库，Ego/3/Model_3.tscn，requires.cars=MODEL_3；本车是焕新 Y，需 Y 适配版才能用",
+    title: "Model 3 · DooperJ 原版 F1 模型", note: "模型管理器作者的原仓库，Ego/3/Model_3.tscn；需切换到「Model 3 车型选择」才可勾选，Model Y 车型下标「不适配」",
     models: [
       { id: "rb22", name: "F1 RB22", version: "1.3", files: 55, mb: 10.21 },
       { id: "sf26", name: "F1 SF-26", version: "1.1", files: 55, mb: 10.21 }
+    ] },
+  { car: "MODEL_Y", offline: true, repo: "https://github.com/arc10/ARC10_ModelY_Offline",
+    title: "特斯拉 Model Y · ARC 10 离线模型（10 款）", note: "离线包自带全部资源与预览图，导入后可在本车型分类下勾选；另一车型下标注「不适配」不可选",
+    previewBase: "assets/arc10/preview/model_y/models/",
+    models: [
+      { id: "arcyr9", short: "r9", name: "赤影 R9 · 全包围仿赛", version: "0.9", files: 53, mb: 0.71 },
+      { id: "arcyn7", short: "n7", name: "青蜂 N7 · 裸式街车", version: "0.9", files: 53, mb: 0.72 },
+      { id: "arcyc8", short: "c8", name: "铜骑 C8 · 低座巡航", version: "0.9", files: 53, mb: 0.74 },
+      { id: "arcyfx2", short: "fx2", name: "云隼 FX-2 · 双发双垂尾", version: "0.9", files: 54, mb: 0.85 },
+      { id: "arcydx6", short: "dx6", name: "白鹭 DX-6 · 鸭翼三角翼", version: "0.9", files: 54, mb: 0.81 },
+      { id: "arcynx9", short: "nx9", name: "夜枭 NX-9 · 隐身飞翼", version: "0.9", files: 54, mb: 0.84 },
+      { id: "arcyv12", short: "v12", name: "烈焰 V12 · 中置宽体超跑", version: "0.9", files: 55, mb: 1.40 },
+      { id: "arcyrs4", short: "rs4", name: "冰川 RS4 · 赛道尾翼版", version: "0.9", files: 55, mb: 1.41 },
+      { id: "arcygt8", short: "gt8", name: "琥珀 GT8 · 长头复古 GT", version: "0.9", files: 55, mb: 1.46 },
+      { id: "arcys1", short: "s1", name: "星刃 S1 · 开放式双座跑车", version: "0.9", files: 55, mb: 1.24 }
+    ] },
+  { car: "MODEL_3", offline: true, repo: "https://github.com/arc10/ARC10_Model3_Offline",
+    title: "特斯拉 Model 3 · ARC 10 离线模型（10 款）", note: "离线包自带全部资源与预览图，导入后可在本车型分类下勾选；另一车型下标注「不适配」不可选",
+    previewBase: "assets/arc10/preview/model3/models/",
+    models: [
+      { id: "arc3r9", short: "r9", name: "赤影 R9 · 全包围仿赛", version: "0.9", files: 30, mb: 0.70 },
+      { id: "arc3n7", short: "n7", name: "青蜂 N7 · 裸式街车", version: "0.9", files: 30, mb: 0.71 },
+      { id: "arc3c8", short: "c8", name: "铜骑 C8 · 低座巡航", version: "0.9", files: 30, mb: 0.73 },
+      { id: "arc3fx2", short: "fx2", name: "云隼 FX-2 · 双发双垂尾", version: "0.9", files: 31, mb: 0.84 },
+      { id: "arc3dx6", short: "dx6", name: "白鹭 DX-6 · 鸭翼三角翼", version: "0.9", files: 31, mb: 0.80 },
+      { id: "arc3nx9", short: "nx9", name: "夜枭 NX-9 · 隐身飞翼", version: "0.9", files: 31, mb: 0.83 },
+      { id: "arc3v12", short: "v12", name: "烈焰 V12 · 中置宽体超跑", version: "0.9", files: 32, mb: 1.38 },
+      { id: "arc3rs4", short: "rs4", name: "冰川 RS4 · 赛道尾翼版", version: "0.9", files: 32, mb: 1.39 },
+      { id: "arc3gt8", short: "gt8", name: "琥珀 GT8 · 长头复古 GT", version: "0.9", files: 32, mb: 1.44 },
+      { id: "arc3s1", short: "s1", name: "星刃 S1 · 开放式双座跑车", version: "0.9", files: 32, mb: 1.23 }
     ] }
 ];
 const RS_MODELS_STATE = { installed: "—", svc: "—", sources: [], mounted: "—", features: {} };
@@ -3881,6 +3922,11 @@ function rsModelsPick() {
   return all.find((x) => x.m.id === S.rs.modelsPick) || null;
 }
 
+function rsModelPreviewBase(r, m) {
+  if (r.factory) return r.previewBase;
+  if (r.previewBase) return r.previewBase + m.short + "/preview/";
+  return "https://raw.githubusercontent.com/" + r.repo.replace("https://github.com/", "") + "/main/models/" + m.id + "/preview/";
+}
 function rsRenderModels() {
   const car = S.rs.modelsCar || "MODEL_Y";
   const pick = rsModelsPick();
@@ -3890,40 +3936,59 @@ function rsRenderModels() {
   });
   const box = $("#rsModelsRepos");
   if (box) {
-    box.innerHTML = RS_MODELS.filter((r) => r.car === car).map((r) => {
-      const sub = RS_MODELS_STATE.sources.indexOf(r.repo) >= 0;
-      const base = "https://raw.githubusercontent.com/" + r.repo.replace("https://github.com/", "") + "/main/models/";
-      return '<div class="rs-cfg-appbox" style="margin:0 0 10px">' +
-        '<div class="rs-info" style="margin:0 0 6px;font-weight:600;color:#e3e9f3">◆ ' + rsH(r.title) +
-        ' <span class="tag ' + (sub ? "green" : "amber") + '" style="margin-left:6px">' + (sub ? "已订阅" : "未订阅") + '</span></div>' +
-        '<div class="muted" style="font-size:11.5px;margin-bottom:6px">仓库：<code>' + rsH(r.repo) + '</code> · ' + rsH(r.note) + '</div>' +
-        '<div class="rs-modelgrid">' + r.models.map((m) =>
-          '<div class="rs-modelcard ' + (m.id === S.rs.modelsPick ? "sel" : "") + '" data-action="rs-models-pick" data-id="' + rsH(m.id) + '">' +
-            '<img class="rs-modelthumb" src="' + rsH(base + m.id + "/preview/spin_00.jpg") + '" alt="" loading="lazy">' +
-            '<div class="rs-modelname">' + rsH(m.name) + '</div>' +
-            '<div class="rs-modelmeta">v' + rsH(m.version) + ' · ' + m.files + ' 文件 · ' + m.mb + ' MB</div>' +
-          '</div>').join("") + '</div>' +
-        '<div class="rs-actions" style="margin:8px 0 0">' +
-        '<button type="button" class="btn ghost xs" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-models.sh subscribe ' + rsH(r.repo) + '">订阅此仓库</button>' +
-        '<button type="button" class="btn ghost xs" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-models.sh unsubscribe ' + rsH(r.repo) + '">取消订阅</button>' +
-        '<button type="button" class="btn ghost xs" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-models.sh sources">查看订阅列表</button>' +
-        '</div></div>';
+    // 两条车型功能栏：特斯拉 Model Y / 特斯拉 Model 3，各自列出原厂模型 + 该车型适配模型
+    box.innerHTML = ["MODEL_Y", "MODEL_3"].map((g) => {
+      const gname = g === "MODEL_Y" ? "特斯拉 Model Y" : "特斯拉 Model 3";
+      const rows = RS_MODELS.filter((r) => r.car === g);
+      const count = rows.reduce((a, r) => a + r.models.length, 0);
+      const on = g === car;
+      return '<div class="rs-cfg-appbox" style="margin:0 0 14px;border:1px solid ' +
+        (on ? "rgba(47,209,115,.45)" : "rgba(255,255,255,.12)") + '">' +
+        '<div class="rs-info" style="margin:0 0 8px;font-weight:600;color:#e3e9f3">◆ ' + gname +
+        ' <span class="tag ' + (on ? "green" : "amber") + '" style="margin-left:6px">' +
+        (on ? "当前车型分类" : "未选中") + '</span> <span class="muted" style="font-size:11.5px;margin-left:6px">共 ' + count + ' 个模型</span></div>' +
+        rows.map((r) => {
+          const sub = r.factory || r.offline || RS_MODELS_STATE.sources.indexOf(r.repo) >= 0;
+          return '<div class="rs-cfg-appbox" style="margin:0 0 10px;background:rgba(0,0,0,.16)">' +
+            '<div class="rs-info" style="margin:0 0 6px;font-weight:600;color:#e3e9f3">' + rsH(r.title) +
+            (r.factory ? ' <span class="tag green" style="margin-left:6px">原厂</span>' :
+              r.offline ? ' <span class="tag ' + (on ? "green" : "amber") + '" style="margin-left:6px">' + (on ? "当前车型" : "不适配") + '</span>' :
+              ' <span class="tag ' + (sub ? "green" : "amber") + '" style="margin-left:6px">' + (sub ? "已订阅" : "未订阅") + '</span>') + '</div>' +
+            '<div class="muted" style="font-size:11.5px;margin-bottom:6px">' +
+            (r.factory || r.offline ? '' : '仓库：<code>' + rsH(r.repo) + '</code> · ') + rsH(r.note) + '</div>' +
+            '<div class="rs-modelgrid">' + r.models.map((m) =>
+              '<div class="rs-modelcard ' + (m.id === S.rs.modelsPick && r.car === car ? "sel" : "") + '" data-action="rs-models-pick" data-id="' + rsH(m.id) + '" data-car="' + g + '">' +
+                '<img class="rs-modelthumb" src="' + rsH(rsModelPreviewBase(r, m) + "spin_00.jpg") + '" alt="" loading="lazy">' +
+                '<div class="rs-modelname">' + rsH(m.name) + '</div>' +
+                '<div class="rs-modelmeta">' + rsH(m.version) + (r.factory ? ' · 原厂自带' : ' · ' + m.files + ' 文件 · ' + m.mb + ' MB') + '</div>' +
+              '</div>').join("") + '</div>' +
+            (r.factory ? '' : r.offline ? '<div class="rs-actions" style="margin:8px 0 0">' +
+              '<button type="button" class="btn primary xs" data-action="rs-models-arc10">导入 ARC 10 这 10 款到车机</button>' +
+              '</div>' : '<div class="rs-actions" style="margin:8px 0 0">' +
+              '<button type="button" class="btn ghost xs" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-models.sh subscribe ' + rsH(r.repo) + '">订阅此仓库</button>' +
+              '<button type="button" class="btn ghost xs" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-models.sh unsubscribe ' + rsH(r.repo) + '">取消订阅</button>' +
+              '<button type="button" class="btn ghost xs" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-models.sh sources">查看订阅列表</button>' +
+              '</div>') + '</div>';
+        }).join("") + '</div>';
     }).join("");
   }
   const pv = $("#rsModelsPreview");
   if (pv) {
     if (!pick) { pv.innerHTML = '<div class="rs-empty">该车型暂无模型</div>'; }
     else {
-      const base = "https://raw.githubusercontent.com/" + pick.r.repo.replace("https://github.com/", "") +
-                    "/main/models/" + pick.m.id + "/preview/";
+      const base = rsModelPreviewBase(pick.r, pick.m);
       const ang = S.rs.modelsAngle || 0;
       const idx = ang * 6;
       const angles = [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66];
-      const shots = car === "MODEL_Y"
+      const shots = pick.r.offline
+        ? [["shot_doors", "四门联动"], ["shot_turn", "双闪点亮"], ["shot_brake", "刹车"], ["shot_reverse", "倒车"], ["shot_combo", "双闪＋倒车＋刹车"], ["shot_lights", "大灯"], ["shot_flaps", "前后舱"]]
+        : pick.m.id === "factory" && pick.r.car === "MODEL_Y"
+        ? [["shot_lights", "大灯"], ["shot_brake", "刹车"], ["shot_turn", "转向"], ["shot_reverse", "倒车"], ["shot_doors", "车门"], ["shot_flaps", "前后备箱"]]
+        : pick.r.car === "MODEL_Y"
         ? [["shot_lights", "大灯"], ["shot_brake", "刹车"], ["shot_turn", "转向"], ["shot_reverse", "倒车"], ["shot_doors", "车门"], ["shot_flaps", "前后备箱"]]
         : [["shot_closed", "闭合"], ["shot_open", "打开"], ["shot_wheel", "轮毂"], ["shot_side", "侧面"], ["shot_top", "俯视"]];
       pv.innerHTML = '<div class="rs-pvhead">◆ ' + rsH(pick.m.name) +
-          ' <span class="tag">v' + rsH(pick.m.version) + '</span> <span class="muted" style="font-size:11.5px">' + rsH(pick.r.title) + ' · 环绕预览</span></div>' +
+          ' <span class="tag">' + rsH(pick.m.version) + '</span> <span class="muted" style="font-size:11.5px">' + rsH(pick.r.title) + ' · 环绕预览</span></div>' +
         '<div class="rs-pvmain"><img src="' + rsH(base + "spin_" + String(idx).padStart(2, "0") + ".jpg") +
           '" alt="模型预览" onerror="this.style.display=\'none\'"></div>' +
         '<div class="rs-pvthumbs">' + angles.map((t, k) =>
@@ -3942,6 +4007,30 @@ function rsRenderModels() {
   }
 }
 
+
+async function rsDoArc10Install() {
+  if (!rsTunnelUp()) { toast("车机隧道未连通，无法导入", "error"); return; }
+  toast("正在准备 ARC 10 离线包（Model 3 / Y 各 10 款，约 47.5 MB）并推送到车机…", "ok");
+  try {
+    const res = await rsApi("/api/arc10/install", {});
+    rsLog("[ARC10] " + (res.message || res.error || JSON.stringify(res)));
+    toast(res.ok ? "ARC 10 离线 20 款已导入车机" : "导入失败：" + (res.error || "未知错误"), res.ok ? "ok" : "error");
+  } catch (e) {
+    toast("导入失败：" + e, "error");
+  }
+}
+
+async function rsDownloadModelAssets() {
+  toast("正在下载离线模型预览图与数据包（约 130 MB，仅首次需要）…", "ok");
+  try {
+    const res = await rsApi("/api/assets/ensure", { kinds: ["preview", "bundle"] });
+    rsLog("[资源] " + (res.message || JSON.stringify(res)));
+    toast(res.ok ? "离线模型资源已就绪，刷新页面即可看到预览图" : "下载失败：" + (res.message || "未知错误"), res.ok ? "ok" : "error");
+    if (res.ok) rsRenderModels();
+  } catch (e) {
+    toast("下载失败：" + e, "error");
+  }
+}
 
 function rsModelsParse(text) {
   let m;
@@ -4843,8 +4932,22 @@ function rsHandleAction(action, el) {
     case "rs-cfg-restore-all": rsRestoreAllModal(); return true;
     case "rs-cfg-export": rsDoExportCfg(); return true;
     case "rs-cfg-probe": rsDoProbeCfg(); return true;
-    case "rs-models-car": S.rs.modelsCar = el.dataset.car || "MODEL_Y"; S.rs.modelsPick = ""; S.rs.modelsAngle = 0; rsRenderModels(); return true;
-    case "rs-models-pick": S.rs.modelsPick = el.dataset.id || ""; S.rs.modelsAngle = 0; rsRenderModels(); return true;
+    case "rs-models-arc10": rsDoArc10Install(); return true;
+    case "rs-models-assets": rsDownloadModelAssets(); return true;
+    case "rs-models-car": {
+      S.rs.modelsCar = el.dataset.car || "MODEL_Y"; S.rs.modelsPick = ""; S.rs.modelsAngle = 0; rsRenderModels();
+      if (rsTunnelUp()) {
+        rsAppsRun("sh /home/tesla/mark-models.sh car " + S.rs.modelsCar);
+        toast("已切换到 " + (S.rs.modelsCar === "MODEL_3" ? "Model 3" : "Model Y") + " 车型分类：车机仅该车型模型可选", "ok");
+      }
+      return true;
+    }
+    case "rs-models-pick": {
+      const g = el.dataset.car || S.rs.modelsCar || "MODEL_Y";
+      if (g !== S.rs.modelsCar && rsTunnelUp()) rsAppsRun("sh /home/tesla/mark-models.sh car " + g);
+      S.rs.modelsCar = g; S.rs.modelsPick = el.dataset.id || ""; S.rs.modelsAngle = 0; rsRenderModels();
+      return true;
+    }
     case "rs-models-angle": S.rs.modelsAngle = Number(el.dataset.angle || 0); rsRenderModels(); return true;
     case "rs-apps-run": rsAppsRun(el.dataset.cmd || ""); return true;
     case "rs-carplay-fix": rsCarplayFix(); return true;
@@ -5288,7 +5391,7 @@ function mockState() {
   }];
   return {
     ok: true,
-    app: { name: "Tesla USB Root", version: "1.0.2", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
+    app: { name: "Tesla USB Root", version: "1.0.3", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
     platform: "darwin", platform_label: "macOS · 演示数据", running_as_root: false,
     elevation: { can_write: true, method: "demo", label: "演示模式 · 模拟管理员授权" },
     fixed_in: "2026.38.5.13", tested_in: "2026.26.6.5 / 2026.26.200.11 / 2026.26.300.12",
