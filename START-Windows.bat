@@ -19,16 +19,21 @@ if not exist "ui\index.html" (
 )
 
 set "PY="
+if exist "%~dp0runtime\python.exe" (
+  "%~dp0runtime\python.exe" -c "import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)" >nul 2>nul
+  if not errorlevel 1 set PY="%~dp0runtime\python.exe"
+)
+if defined PY goto :havepy
 where py >nul 2>nul
-if %errorlevel%==0 (
+if not errorlevel 1 (
   py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)" >nul 2>nul
-  if %errorlevel%==0 set "PY=py -3"
+  if not errorlevel 1 set "PY=py -3"
 )
 if not defined PY (
   where python >nul 2>nul
-  if %errorlevel%==0 (
+  if not errorlevel 1 (
     python -c "import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)" >nul 2>nul
-    if %errorlevel%==0 set "PY=python"
+    if not errorlevel 1 set "PY=python"
   )
 )
 if not defined PY (
@@ -39,6 +44,7 @@ if not defined PY (
   exit /b 1
 )
 
+:havepy
 echo 正在启动面板并自动打开浏览器（仅监听 127.0.0.1）…
 echo ------------------------------------------------------------
 %PY% app.py %*
