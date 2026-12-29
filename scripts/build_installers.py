@@ -31,7 +31,13 @@ REPO = "981773252/tesla-usb-root-mark-panel"
 SKIP_PARTS = {"__pycache__", ".git", "rootssh_runtime", "backups"}
 SKIP_SUFFIX = (".pyc", ".DS_Store", ".bak", ".tmp", ".miora")
 # 大体积二进制不进基础安装包，改为 GitHub Release 单独按需下载
-LARGE_ASSET_PREFIXES = ("assets/apviz-toolchain.tar.gz", "assets/arc10/")
+LARGE_ASSET_PREFIXES = (
+    "assets/apviz-toolchain.tar.gz",
+    "assets/arc10/ARC10_Model3_Offline.zip",
+    "assets/arc10/ARC10_ModelY_Offline.zip",
+    "assets/arc10/arc10-bundle.tar.gz",
+    "assets/arc10/preview/",
+)
 
 SETUP_WINDOWS = f"""@echo off
 setlocal EnableExtensions
@@ -50,7 +56,7 @@ if exist "%~dp0runtime\\python.exe" if exist "%~dp0INSTALL-Windows.bat" (
   exit /b
 )
 
-set "URL=https://github.com/{REPO}/releases/download/v{VERSION}/Tesla-Mark-Panel-Windows-NoPython.zip"
+set "URL=https://github.com/{REPO}/releases/download/v{VERSION}/Tesla-Mark-Panel-Windows-v{VERSION}.zip"
 set "ZIP=%TEMP%\\tesla-mark-panel-windows.zip"
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; try {{ Invoke-WebRequest -Uri '%URL%' -OutFile '%ZIP%' -UseBasicParsing -TimeoutSec 300 }} catch {{ Write-Host ('[错误] 下载失败：' + $_.Exception.Message); exit 1 }}; $tmp=Join-Path $env:TEMP ('tmr-setup-' + [guid]::NewGuid().ToString('N').Substring(0,8)); try {{ Expand-Archive -LiteralPath '%ZIP%' -DestinationPath $tmp -Force; $ins=Join-Path $tmp 'Tesla-Mark-Panel\\INSTALL-Windows.bat'; if (-not (Test-Path -LiteralPath $ins)) {{ throw '安装包缺少 INSTALL-Windows.bat' }}; & $ins }} finally {{ Remove-Item -LiteralPath '%ZIP%' -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }}"
