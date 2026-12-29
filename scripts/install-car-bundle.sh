@@ -31,6 +31,7 @@ $SSH 'mkdir -p /var/car-menu/mark-apps-bundle/livecam /var/car-menu/mark-apps-bu
 $SCP "$ROOT/scripts/mark-apps.sh"       root@$HOST:/home/tesla/mark-apps.sh
 $SCP "$ROOT/scripts/autorestore.sh"     root@$HOST:/home/tesla/autorestore.sh
 $SCP "$ROOT/scripts/mark-models.sh"     root@$HOST:/home/tesla/mark-models.sh
+$SCP "$ROOT/scripts/apviz-keepalive.sh" root@$HOST:/home/tesla/apviz-keepalive.sh
 $SCP "$ROOT/patches/sites.conf"         root@$HOST:/var/car-menu/mark-apps-bundle/sites.conf
 if [ -f "$ROOT/patches/kaiser.wifihotspot-1.0.3.tpkg.tar.gz" ]; then
   $SCP "$ROOT/patches/kaiser.wifihotspot-1.0.3.tpkg.tar.gz" \
@@ -38,5 +39,5 @@ if [ -f "$ROOT/patches/kaiser.wifihotspot-1.0.3.tpkg.tar.gz" ]; then
 fi
 
 echo "[4/4] 设置权限并打印真实功能状态…"
-$SSH 'chmod +x /home/tesla/mark-apps.sh /home/tesla/autorestore.sh /home/tesla/mark-models.sh; sh -n /home/tesla/mark-apps.sh && sh /home/tesla/mark-apps.sh feature status'
+$SSH 'chmod +x /home/tesla/mark-apps.sh /home/tesla/autorestore.sh /home/tesla/mark-models.sh /home/tesla/apviz-keepalive.sh; sh -n /home/tesla/mark-apps.sh && sh /home/tesla/mark-apps.sh feature status'
 echo "完成。现在回到网页端「② 车机配置开关 / ③ 应用与快捷开关」逐个安装即可。"
