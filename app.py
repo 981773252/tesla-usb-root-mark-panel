@@ -6,9 +6,11 @@ import argparse
 import hashlib
 import json
 import mimetypes
+import os
 import platform
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -16,10 +18,12 @@ import time
 import traceback
 import uuid
 import webbrowser
+import zipfile
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from urllib.request import urlopen
 
 import car_kit as kit
 import rootssh_kit as rsk
@@ -49,7 +53,7 @@ def build_state() -> dict:
         "ok": True,
         "app": {
             "name": "Tesla USB Root",
-            "version": "1.0.2",
+            "version": "1.0.3",
             "repo": "https://github.com/Kaiser-DMr/Tesla-CMD",
         },
         "platform": platform.system().lower(),
@@ -828,6 +832,111 @@ def api_ai_assist(body: dict):
                   "error": obj.get("error")}
 
 
+ASSET_RELEASE_BASE = os.environ.get(
+    "TESLA_ASSET_BASE_URL",
+    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.3",
+)
+ASSET_CACHE = Path(os.environ.get("TESLA_ASSET_CACHE") or (Path.home() / ".tesla-mark-panel-cache"))
+LARGE_ASSETS = {
+    "bundle": {"rel": "arc10/arc10-bundle.tar.gz", "remote": "arc10-bundle.tar.gz", "min_bytes": 20_000_000},
+    "toolchain": {"rel": "apviz-toolchain.tar.gz", "remote": "apviz-toolchain.tar.gz", "min_bytes": 40_000_000},
+    "preview": {"rel": "arc10/preview", "remote": "arc10-preview.zip", "min_bytes": 20_000_000},
+}
+
+
+def ensure_large_asset(kind: str) -> dict:
+    """按需从 GitHub Release 下载大体积可选资源（首次导入离线模型时自动触发）。"""
+    spec = LARGE_ASSETS.get(kind)
+    if not spec:
+        return {"ok": False, "error": f"未知资源类型：{kind}"}
+    local = ASSETS_DIR / spec["rel"]
+    if kind != "preview" and local.is_file() and local.stat().st_size >= spec["min_bytes"]:
+        return {"ok": True, "path": str(local), "cached": False, "message": "本地资源已就绪"}
+    if kind == "preview":
+        marker = ASSET_CACHE / spec["rel"] / ".complete"
+        if marker.is_file():
+            return {"ok": True, "path": str(ASSET_CACHE / spec["rel"]), "cached": True, "message": "预览图已就绪"}
+    dest = ASSET_CACHE / spec["rel"]
+    url = f"{ASSET_RELEASE_BASE}/{spec['remote']}"
+    tmp = ASSET_CACHE / (spec["remote"] + ".part")
+    try:
+        ASSET_CACHE.mkdir(parents=True, exist_ok=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with urlopen(url, timeout=60) as resp, tmp.open("wb") as f:
+            total = 0
+            while True:
+                chunk = resp.read(1024 * 256)
+                if not chunk:
+                    break
+                f.write(chunk)
+                total += len(chunk)
+        if total < spec["min_bytes"]:
+            raise RuntimeError(f"下载内容过小（{total} 字节），可能未获取到完整资源")
+        if kind == "preview":
+            with zipfile.ZipFile(tmp) as z:
+                target_root = (ASSET_CACHE / spec["rel"]).resolve()
+                for info in z.infolist():
+                    if info.is_dir():
+                        continue
+                    name = info.filename
+                    out_root = target_root
+                    if name.startswith("factory/"):
+                        name = name[len("factory/"):]
+                        out_root = (ASSET_CACHE / "assets" / "factory-y").resolve()
+                    else:
+                        # 兼容 zip 内带 preview/ 或 assets/arc10/preview/ 前缀
+                        for pref in ("assets/arc10/preview/", "preview/"):
+                            if name.startswith(pref):
+                                name = name[len(pref):]
+                                break
+                    out = (out_root / name).resolve()
+                    if not name or ".." in Path(name).parts or out_root not in out.parents:
+                        continue
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    out.write_bytes(z.read(info))
+            (target_root / ".complete").write_text("ok", encoding="utf-8")
+        else:
+            shutil.move(str(tmp), str(dest))
+        return {"ok": True, "path": str(dest), "cached": True,
+                "message": f"已从 Release 下载 {spec['remote']}（{total / 1048576:.1f} MB）"}
+    except Exception as exc:  # noqa: BLE001
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return {"ok": False, "error": f"自动下载资源失败：{exc}", "download_url": url}
+
+
+def api_assets_ensure(body: dict):
+    kinds = body.get("kinds") or ["bundle", "preview"]
+    if isinstance(kinds, str):
+        kinds = [kinds]
+    results = {}
+    for kind in kinds:
+        if kind in LARGE_ASSETS:
+            results[kind] = ensure_large_asset(kind)
+    ok = all(r.get("ok") for r in results.values()) and bool(results)
+    return (200 if ok else 400), {
+        "ok": ok, "results": results,
+        "message": "；".join(r.get("message") or r.get("error") or "" for r in results.values()),
+    }
+
+
+def api_arc10_install(body: dict):
+    """推送 ARC10 Model 3 / Model Y 离线包（各 10 款）到车机并导入「车辆模型」App。"""
+    asset = ensure_large_asset("bundle")
+    if not asset.get("ok"):
+        return 400, {"ok": False, "error": asset.get("error"), "download_url": asset.get("download_url")}
+    pushed = rso.push_arc10_bundle(asset["path"])
+    if not pushed.get("ok"):
+        return 400, pushed
+    run = rso.start_command("sh /home/tesla/arc10-install.sh", 300)
+    return (200 if run.get("ok") else 400), {
+        "ok": run.get("ok"), "push": pushed, "exec": run,
+        "message": (asset.get("message") or "") + "；" + (pushed.get("message") or "") + "；" + (run.get("message") or "导入任务已启动"),
+    }
+
+
 ROUTES = {
     "/api/ai-assist": api_ai_assist,
     "/api/preview": api_preview,
@@ -862,6 +971,8 @@ ROUTES = {
     "/api/rootssh/ai/test": api_rootssh_ai_test,
     "/api/rootssh/ai/match": api_rootssh_ai_match,
     "/api/rootssh/ai/write": api_rootssh_ai_write,
+    "/api/arc10/install": api_arc10_install,
+    "/api/assets/ensure": api_assets_ensure,
 }
 
 
@@ -967,7 +1078,12 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(404, {"ok": False, "error": "not found"})
                     return
                 target = (ASSETS_DIR / rel).resolve()
-                if (not target.is_file() or ASSETS_DIR.resolve() not in target.parents
+                if not target.is_file() and ASSETS_DIR.resolve() in target.parents:
+                    cached = (ASSET_CACHE / rel).resolve()
+                    if cached.is_file() and ASSET_CACHE.resolve() in cached.parents:
+                        target = cached
+                if (not target.is_file() or (ASSETS_DIR.resolve() not in target.parents
+                        and ASSET_CACHE.resolve() not in target.parents)
                         or target.suffix.lower() not in STATIC_EXTS):
                     self._json(404, {"ok": False, "error": "not found"})
                     return
