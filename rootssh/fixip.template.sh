@@ -1,0 +1,213 @@
+#!/bin/sh
+# 车机开机自动拉起：独立 sshd 2222 + 反向 SSH 隧道守护
+# 放在 /home/tesla/fixip.sh（/home 重启后保留），由 U 盘命令 "sh /home/tesla/fixip.sh" 触发
+# 密钥与 IP/MAC 在电脑端运行时注入。
+RES=/tmp/rev_res.txt
+: > "$RES"
+log(){ echo "$@" >> "$RES"; }
+log "=== fixip setup $(date) ==="
+log "uid=$(id)"
+# udevd cgroup 默认仅 200MB：UDEV 触发的 ssh/revwatch 会全部计入，隧道 ssh 会被 OOM 杀掉
+M=/sys/fs/cgroup/memory/udevd
+[ -d "$M" ] && { echo 4294967296 > "$M/memory.memsw.limit_in_bytes" 2>/dev/null; echo 2147483648 > "$M/memory.limit_in_bytes" 2>/dev/null; }
+
+
+# 先清理可能僵死的旧 sshd / revwatch，避免 2222 端口被半死进程占住
+for P in $(ps -w 2>/dev/null | awk '/[s]shd/ && !/awk/ {print $1}'); do kill -9 "$P" 2>/dev/null; done
+for P in $(ps -w 2>/dev/null | awk '/[r]evwatch.sh/ && !/awk/ {print $1}'); do kill -9 "$P" 2>/dev/null; done
+# /proc 兜底：某些精简版 ps 不显示完整命令行；连旧版/系统残留的 sshd 一起清掉
+for D in /proc/[0-9]*; do
+  [ -r "$D/cmdline" ] || continue
+  C=$(tr '\0' ' ' < "$D/cmdline" 2>/dev/null)
+  P=${D##*/}
+  [ "$P" = "$$" ] && continue
+  case "$C" in
+    *fixip.sh*|*curl*|*awk*) continue ;;
+    *sshd*|*revwatch.sh*)
+      kill -9 "$P" 2>/dev/null
+      ;;
+  esac
+done
+rm -f /tmp/revwatch.pid /tmp/sshd_tesla.pid
+sleep 2
+
+mkdir -p /home/tesla/.ssh /root/.ssh /var/run/sshd /tmp
+chmod 755 /var/run/sshd 2>/dev/null
+
+cat > /home/tesla/.ssh/authorized_keys <<'EOF'
+__TESLA_AUTH_PUBKEY__
+EOF
+cp /home/tesla/.ssh/authorized_keys /root/.ssh/authorized_keys
+chmod 700 /home/tesla/.ssh /root/.ssh
+chmod 600 /home/tesla/.ssh/authorized_keys /root/.ssh/authorized_keys
+
+cat > /home/tesla/.ssh/id_rev <<'EOF'
+__REV_PRIVATE_KEY__
+EOF
+chmod 600 /home/tesla/.ssh/id_rev
+
+# 恢复出厂后系统 host key 可能丢失，改用 /home 下自带密钥兜底
+if [ ! -f /var/etc/ssh/ssh_host_ed25519_key ]; then
+  if [ ! -f /home/tesla/.ssh/host_ed25519_key ]; then
+    /usr/bin/ssh-keygen -q -t ed25519 -f /home/tesla/.ssh/host_ed25519_key -N '' 2>>"$RES"
+  fi
+  HOSTKEY=/home/tesla/.ssh/host_ed25519_key
+else
+  HOSTKEY=/var/etc/ssh/ssh_host_ed25519_key
+fi
+
+cat > /home/tesla/.ssh/sshd_tesla.conf <<EOF
+Port 2222
+ListenAddress 127.0.0.1
+HostKey $HOSTKEY
+PermitRootLogin yes
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthorizedKeysFile /home/tesla/.ssh/authorized_keys
+StrictModes no
+MaxStartups 100:50:200
+PerSourcePenalties no
+LoginGraceTime 30
+PidFile /tmp/sshd_tesla.pid
+Subsystem sftp internal-sftp
+EOF
+: > /tmp/sshd_tesla.log
+chmod 600 /home/tesla/.ssh/sshd_tesla.conf
+chown -R tesla:tesla /home/tesla/.ssh
+log "hostkey=$HOSTKEY"
+/usr/sbin/sshd -t -f /home/tesla/.ssh/sshd_tesla.conf >>"$RES" 2>&1
+log "sshd_test_rc=$?"
+/usr/sbin/sshd -f /home/tesla/.ssh/sshd_tesla.conf -E /tmp/sshd_tesla.log >>"$RES" 2>&1
+sleep 1
+log "sshd2222=$(ss -lnt 2>/dev/null | grep ':2222 ' | head -1)"
+log "sshd_log=$(tail -6 /tmp/sshd_tesla.log 2>/dev/null | tr '\n' ';')"
+
+cat > /home/tesla/revwatch.sh.new <<'EOF'
+#!/bin/sh
+PIDFILE=/tmp/revwatch.pid
+if [ -f "$PIDFILE" ]; then
+  P=$(cat "$PIDFILE" 2>/dev/null)
+  if [ -n "$P" ] && kill -0 "$P" 2>/dev/null && [ "$P" != "$$" ]; then exit 0; fi
+fi
+echo $$ > "$PIDFILE"
+trap 'rm -f "$PIDFILE"' EXIT
+LOG=/home/tesla/revwatch.log
+SSH=/usr/bin/ssh
+KEY=/home/tesla/.ssh/id_rev
+CONF=/home/tesla/.ssh/sshd_tesla.conf
+echo "=== revwatch start $(date) ===" >> "$LOG"
+while true; do
+  mkdir -p /var/run/sshd
+  chmod 755 /var/run/sshd 2>/dev/null
+  if ! /sbin/ss -lnt 2>/dev/null | grep -q ':2222 '; then
+    /usr/sbin/sshd -f "$CONF" -E /tmp/sshd_tesla.log >> "$LOG" 2>&1
+  fi
+  # 优先用 ARP 表里电脑 MAC 对应的当前 IP，再试常见地址
+  CAND=""
+  IPMAC=$(ip neigh 2>/dev/null | awk '$5=="__PC_MAC__" {print $1}' | head -1)
+  [ -n "$IPMAC" ] && CAND="$IPMAC "
+  CAND="$CAND __PC_IPS__ 192.168.137.1"
+  for H in $CAND; do
+    [ -n "$H" ] || continue
+    echo "$(date) try $H" >> "$LOG"
+    "$SSH" -N -T -i "$KEY" -p __REV_PORT__ \
+      -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+      -o PreferredAuthentications=publickey -o PubkeyAuthentication=yes \
+      -o ConnectTimeout=4 -o ServerAliveInterval=0 -o ServerAliveCountMax=3 \
+      -o ExitOnForwardFailure=yes \
+      -R 127.0.0.1:2200:127.0.0.1:2222 "rev@$H" >> "$LOG" 2>&1
+    sleep 3
+  done
+  # 日志太大就截短
+  if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 120000 ]; then
+    tail -200 "$LOG" > /tmp/revwatch.trim && cat /tmp/revwatch.trim > "$LOG"
+  fi
+  sleep 3
+done
+EOF
+chmod 755 /home/tesla/revwatch.sh.new
+chown tesla:tesla /home/tesla/revwatch.sh.new
+mv -f /home/tesla/revwatch.sh.new /home/tesla/revwatch.sh
+
+if [ -f /tmp/revwatch.pid ] && kill -0 "$(cat /tmp/revwatch.pid 2>/dev/null)" 2>/dev/null; then
+  log "watchdog already running pid=$(cat /tmp/revwatch.pid)"
+else
+  setsid /bin/sh /home/tesla/revwatch.sh >/home/tesla/revwatch.out 2>&1 </dev/null &
+  log "watchdog launched pid=$!"
+fi
+sleep 1
+log "procs=$(ps -w 2>/dev/null | grep -E 'sshd_tesla.conf|revwatch.sh' | grep -v grep | tr '\n' ';')"
+log "done $(date)"
+
+# ---- 备用直连 sshd (22222, 0.0.0.0) + 自动恢复钩子 ----
+mkdir -p /var/run/sshd
+if [ -f /home/tesla/.ssh/sshd_lan.conf ]; then
+  for P in $(ps -w 2>/dev/null | awk '/[s]shd_lan/ {print $1}'); do kill -9 "$P" 2>/dev/null; done
+  /usr/sbin/sshd -f /home/tesla/.ssh/sshd_lan.conf -E /tmp/sshd_lan.log >/dev/null 2>&1 || true
+  log "lan_sshd=$(ss -lnt 2>/dev/null | grep ':22222 ' | head -1)"
+fi
+cat > /home/tesla/autorestore.sh <<'AUTORESTORE_EOF'
+#!/bin/sh
+# 车机重启后自动恢复：补丁 bind 挂载 + 服务重启 + 数据值（由 fixip.sh 或手动触发）
+LOG=/var/tmp/autorestore.log
+exec >> "$LOG" 2>&1
+echo "=== autorestore $(date) ==="
+[ -e /sys/kernel/security/xpin/enforce ] && echo 0 > /sys/kernel/security/xpin/enforce
+SRV=/usr/tesla/UI/bin/QtCarServer
+if [ -f /var/car-menu/QtCarServer.patch ]; then
+  grep -q " $SRV " /proc/mounts || mount --bind /var/car-menu/QtCarServer.patch "$SRV"
+fi
+grep -q " /usr/tesla/UI/lib/libQtCarGUI.so.1.0.0 " /proc/mounts || mount --bind /var/car-menu/libGUI.patch /usr/tesla/UI/lib/libQtCarGUI.so.1.0.0
+grep -q " /usr/tesla/UI/lib/libQtCarVAPI.so.1.0.0 " /proc/mounts || mount --bind /var/car-menu/libVAPI.patch /usr/tesla/UI/lib/libQtCarVAPI.so.1.0.0
+grep -q " /usr/tesla/UI/lib/libQtCarUtils.so.1.0.0 " /proc/mounts || mount --bind /var/car-menu/libUtils.patch /usr/tesla/UI/lib/libQtCarUtils.so.1.0.0
+RUN=/etc/sv/hermes-livestream/run
+if [ -f /var/tmp/infoz_livecam_patch/hl_run.patched ]; then
+  grep -q " $RUN " /proc/mounts || mount --bind /var/tmp/infoz_livecam_patch/hl_run.patched "$RUN"
+fi
+# /var 分区带 noexec，bind 后必须 remount,exec，否则 QtCar 起不来只剩 T 标
+for t in "$SRV" /usr/tesla/UI/lib/libQtCarGUI.so.1.0.0 /usr/tesla/UI/lib/libQtCarVAPI.so.1.0.0 /usr/tesla/UI/lib/libQtCarUtils.so.1.0.0 "$RUN"; do
+  mount -o remount,exec "$t" 2>/dev/null || true
+done
+mkdir -p /tmp/dashcam
+printf '\n' > /tmp/dashcam/remote_dashcam_enabled
+chown tesla:tesla /tmp/dashcam/remote_dashcam_enabled 2>/dev/null || true
+chmod 770 /tmp/dashcam/remote_dashcam_enabled 2>/dev/null || true
+/sbin/sv up hermes-livestream 2>/dev/null || true
+/sbin/sv restart qtcar-carserver 2>/dev/null || true
+/sbin/sv restart qtcar 2>/dev/null || true
+/sbin/sv restart qtcar-vehicle 2>/dev/null || true
+sleep 20
+for i in 1 2 3 4 5; do
+  for k in FEATURE_CamViewerServiceEnabled GUI_CamViewerServiceEnabled GUI_mobileCameraAccessEnabled GUI_mobileAccessEnabled FEATURE_webcamEnabled GUI_autoshiftDR; do
+    /usr/local/bin/sdv $k true >/dev/null 2>&1 || true
+  done
+  sleep 2
+done
+# --- PlaidBox 应用商店 ---
+bash /opt/games/usr/appstore/bin/appstore-ctl.sh enable 2>&1 | tail -1
+echo THAWED > /sys/fs/cgroup/freezer/chromium/freezer.state 2>/dev/null
+# --- AllPlay 无线 CarPlay（/tmp 重启即失，从持久包重新展开）---
+if [ -f /var/car-menu/allplay-tesla-deploy.tar.gz ]; then
+  mkdir -p /sys/fs/cgroup/memory/allplay
+  echo 2147483648 > /sys/fs/cgroup/memory/allplay/memory.memsw.limit_in_bytes 2>/dev/null
+  echo 2147483648 > /sys/fs/cgroup/memory/allplay/memory.limit_in_bytes 2>/dev/null
+  echo $$ > /sys/fs/cgroup/memory/allplay/cgroup.procs 2>/dev/null
+  cd /tmp && tar xzf /var/car-menu/allplay-tesla-deploy.tar.gz && sh /tmp/allplay-tesla/restart_media.sh 2>&1 | tail -3
+fi
+echo "autorestore done"
+AUTORESTORE_EOF
+chmod 755 /home/tesla/autorestore.sh
+if [ -f /home/tesla/autorestore.sh ]; then
+  setsid /bin/sh /home/tesla/autorestore.sh >/home/tesla/autorestore.log 2>&1 </dev/null &
+  log "autorestore launched"
+fi
+
+# 诊断回传：让电脑端看到车机侧 sshd / 守护进程真实状态
+DIAG=$(cat "$RES" 2>/dev/null | tr '\n' ';' | cut -c1-900)
+REVLOG=$(tail -8 /home/tesla/revwatch.log 2>/dev/null | tr '\n' ';' | cut -c1-500)
+for H in __PC_IPS__; do
+  curl -fsS -m 3 -G --data-urlencode "t=__FIXIP_TOKEN__" --data-urlencode "d=setup:$DIAG || revwatch:$REVLOG" \
+    "http://$H:__HTTP_PORT__/diag" >/dev/null 2>&1 && break
+done
+exit 0
