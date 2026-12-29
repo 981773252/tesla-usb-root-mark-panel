@@ -704,6 +704,9 @@ apv_on(){
   echo "  重启 apviz 并核对"
   /sbin/sv -w 15 restart apviz >/dev/null 2>&1 || /sbin/sv -w 15 start apviz >/dev/null 2>&1
   sleep 4
+  mkdir -p "$FSTATE"
+  rm -f "$FSTATE/lanesmooth.off"
+  touch "$FSTATE/lanesmooth.on"
   sha256sum "$APVA" "$APVZ"
   /sbin/sv status apviz
   apv_status
@@ -714,6 +717,9 @@ apv_off(){
   apv_clear || { echo "STOP：挂载清理失败，保留现状"; return 1; }
   apv_stock || { echo "STOP：回退后不是原版哈希，请检查"; return 1; }
   /sbin/sv -w 15 start apviz >/dev/null 2>&1; sleep 4
+  mkdir -p "$FSTATE"
+  rm -f "$FSTATE/lanesmooth.on"
+  touch "$FSTATE/lanesmooth.off"
   /sbin/sv status apviz
   echo ">> 已回退原版（补丁产物保留在 /var/car-menu，点「安装」可再次启用）"
   apv_status
