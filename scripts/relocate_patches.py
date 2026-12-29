@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONF = ROOT / "patches" / "sites.conf"
 KEYS = [
     "SUMMON_SITES", "AUTOSHIFT_SITES", "LIVECAM_GUI_SITES",
-    "LIVECAM_SRV_SITES", "THEATER_SITES", "FSDCONTROL_SITES",
+    "LIVECAM_SRV_SITES", "THEATER_SITES", "HORN_SITES", "FSDCONTROL_SITES",
 ]
 VAR_FILES = {
     "$CG": "libQtCarGUI.so.1.0.0",
