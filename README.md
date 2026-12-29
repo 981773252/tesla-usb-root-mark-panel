@@ -101,11 +101,11 @@ Tesla-USB-Root/
 
 | 系统              | 一键安装                                                                                      | 说明                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Windows 10 / 11（**免装 Python，推荐**） | 下载 `Tesla-Mark-Panel-Windows-v1.0.3.zip`（约 230 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 一个包全含：官方 Windows 嵌入式 Python 3.12.9 + 完整面板 + ARC 10 离线模型（Model 3 / Y 各 10 款）+ 1580 张预览图 + 车机 App 编译工具链；装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动，无需再下载任何附加资源 |
-| macOS | 打开 `Tesla-Mark-Panel-Mac-v1.0.3.dmg`（约 229 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 一个包全含：真正的 `.app` 应用包 + ARC 10 离线模型 + 1580 张预览图 + 车机 App 编译工具链；双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+ |
+| Windows 10 / 11（**免装 Python，推荐**） | 下载 `Tesla-Mark-Panel-Windows-v1.0.3.zip`（约 14 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内嵌官方 Windows 嵌入式 Python 3.12.9，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；ARC 10 模型进软件「⑦ 车辆模型」一键在线安装/删除 |
+| macOS | 打开 `Tesla-Mark-Panel-Mac-v1.0.3.dmg`（约 3.4 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+；ARC 10 模型同样在软件内一键在线安装/删除 |
 
 > **Windows 打不开 / 闪退排查（v1.0.3 已修复）**：① 旧版单文件安装器需要系统 Python 3.9+，新版已内嵌官方 Python 3.12.9，无需预装；② 启动前自动清空 `PYTHONHOME` / `PYTHONPATH`，避免与已装 Python 冲突；③ 批处理统一 UTF-8 BOM，修复中文目录乱码；④ 被 SmartScreen 拦截时点「更多信息 → 仍要运行」；⑤ 启动日志在 `%TEMP%\TeslaMarkPanel-launch.log`。  
-> **关于整合包体积**：v1.0.3 起把 ARC 10 离线模型（20 款、852 个资源文件）、1580 张环绕预览图与车机 App 编译工具链直接合并进 Windows / macOS 安装包，下载一次即可离线使用，不再需要额外下载或解压多个附件。本工具不含车机固件或大体积二进制，体积主要来自模型预览素材。  
+> **关于安装包与模型安装**：安装包只含程序本体与运行环境，不含 82 MB 编译工具链、47.5 MB 模型包与大量预览图；在软件「⑦ 车辆模型」点 **「在线安装 ARC 10 模型」** 或 **「删除 ARC 10 模型」** 即可自己安装/卸载 Model 3 / Model Y 各 10 款。车机定制版「车辆模型」App 由维护端直接部署进车机应用，用户端**不需要编译工具链、不需要自行编译安装**。  
 > **系统要求**：Windows 免 Python 版无需任何预装环境；macOS 版需要 Python 3.9+（若提示安装命令行工具，按提示安装或到 python.org 下载）。  
 > **安全提示**：未签名 `.bat` 可能被 Windows SmartScreen 提示，点「更多信息 → 仍要运行」；macOS 被 Gatekeeper 拦截时在「访达」中**右键点应用 → 打开 → 打开**一次即可。  
 > **卸载**：Windows 运行安装目录里的 `UNINSTALL-Windows.bat`；macOS 把应用拖到废纸篓。所有 U 盘备份默认在用户主目录，不会被安装器删除。
