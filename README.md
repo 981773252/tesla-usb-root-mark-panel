@@ -101,12 +101,13 @@ Tesla-USB-Root/
 
 | 系统              | 一键安装                                                                                      | 说明                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Windows 10 / 11（**免装 Python，推荐**） | 下载 `Tesla-Mark-Panel-Windows-NoPython.zip`（约 11 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内含官方 Windows 嵌入式 Python 3.12.9，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；干净电脑也能直接跑 |
-| Windows（已装 Python 3.9+，单文件） | 双击 `Tesla-Mark-Panel-Setup-Windows.bat`（约 0.6 MB） | 单文件自解压安装器（内嵌完整源码 ZIP，含 CRC 校验），需电脑已装 Python 3.9+ 并加入 PATH |
-| macOS | 打开 `Tesla-Mark-Panel-Mac.dmg`（约 0.9 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+ |
+| Windows 10 / 11（**免装 Python，推荐**） | 下载 `Tesla-Mark-Panel-Windows-NoPython.zip`（约 13 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内含官方 Windows 嵌入式 Python 3.12.9，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；干净电脑也能直接跑 |
+| Windows（联网引导） | 双击 `Tesla-Mark-Panel-Setup-Windows.bat`（约 2 KB） | 明文 PowerShell 自动下载上面的免 Python 完整包并安装；不再使用 base64 / `-EncodedCommand`，减少 Defender 误报，且无需预装 Python |
+| macOS | 打开 `Tesla-Mark-Panel-Mac.dmg`（约 1 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+ |
 
-> **为什么安装包这么小？** 本工具是「本地 Python 网页控制台 + 车机补丁脚本」，不含任何车机固件或大体积二进制：源码压缩后约 420 KB，补丁表 `patches/sites.conf` 只是几十 KB 的字节偏移配置，连上车机后才按需读取/写入。所以 0.6 MB（Windows 源码单文件）/ 0.9 MB（macOS .app）是正常的；需要零依赖就用 11 MB 的 Windows 免 Python 版。  
-> **系统要求**：Windows 免 Python 版无需任何预装环境；单文件版与 macOS 版需要 Python 3.9+（macOS 若提示安装命令行工具，按提示安装或到 python.org 下载）。  
+> **Windows 打不开 / 闪退排查（v1.0.3 已修复）**：① 旧版单文件安装器需要系统 Python 3.9+，改为直接下载 `Tesla-Mark-Panel-Windows-NoPython.zip`；② 启动前自动清空 `PYTHONHOME` / `PYTHONPATH`，避免与已装 Python 冲突；③ 批处理统一 UTF-8 BOM，修复中文目录乱码；④ 被 SmartScreen 拦截时点「更多信息 → 仍要运行」；⑤ 启动日志在 `%TEMP%\TeslaMarkPanel-launch.log`。  
+> **为什么基础安装包这么小？** 本工具是「本地 Python 网页控制台 + 车机补丁脚本」，不含任何车机固件或大体积二进制。ARC 10 离线模型（20 款）、1580 张预览图与车机 App 编译工具链约 230 MB，已拆为 Release 附件，在网页端「⑦ 车辆模型」首次导入时**按需自动下载**（也可点「下载离线模型预览资源」手动获取）。  
+> **系统要求**：Windows 免 Python 版无需任何预装环境；macOS 版需要 Python 3.9+（若提示安装命令行工具，按提示安装或到 python.org 下载）。  
 > **安全提示**：未签名 `.bat` 可能被 Windows SmartScreen 提示，点「更多信息 → 仍要运行」；macOS 被 Gatekeeper 拦截时在「访达」中**右键点应用 → 打开 → 打开**一次即可。  
 > **卸载**：Windows 运行安装目录里的 `UNINSTALL-Windows.bat`；macOS 把应用拖到废纸篓。所有 U 盘备份默认在用户主目录，不会被安装器删除。
 
