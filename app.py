@@ -853,6 +853,9 @@ def ensure_large_asset(kind: str) -> dict:
     if kind != "preview" and local.is_file() and local.stat().st_size >= spec["min_bytes"]:
         return {"ok": True, "path": str(local), "cached": False, "message": "本地资源已就绪"}
     if kind == "preview":
+        bundled = ASSETS_DIR / spec["rel"]
+        if bundled.is_dir() and any(bundled.rglob("*.jpg")):
+            return {"ok": True, "path": str(bundled), "cached": False, "message": "安装包内预览图已就绪"}
         marker = ASSET_CACHE / spec["rel"] / ".complete"
         if marker.is_file():
             return {"ok": True, "path": str(ASSET_CACHE / spec["rel"]), "cached": True, "message": "预览图已就绪"}
