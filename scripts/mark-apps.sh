@@ -465,9 +465,22 @@ feature_on(){
     mgr)         echo ">> 安装并启动车辆模型管理器（含桌面图标注册）";
                  if [ -f /home/tesla/mark-models.sh ]; then
                    if sh /home/tesla/mark-models.sh install; then
-                     sh /home/tesla/mark-models.sh register
-                     clean_webapps_overlay
+                     sh /home/tesla/mark-models.sh register --no-restart
+                     # 上游 install.sh 会覆盖 register.sh，已由 mark-models.sh 重打安全补丁；
+                     # 这里再全量同步可见层，确保 Box 商店/工具箱/热点/模型管理器图标一个不少。
+                     sync_visible_apps
                      sh /home/tesla/mark-models.sh start
+                     # 解除「必须挂 P 挡才能切换模型」限制（仅对模型管理器生效，不影响其它服务读真实挡位）
+                     if [ -f /home/tesla/lv.real ] && [ -f /home/tesla/apviz-parkfree.sh ]; then
+                       touch /home/tesla/apviz-allow-drive-switch
+                       sh /home/tesla/apviz-parkfree.sh
+                       echo "   已解除模型管理器 P 挡切换限制（删除 /home/tesla/apviz-allow-drive-switch 可恢复）"
+                     fi
+                     # 焕新 Model Y 必须订阅 Bayberry 适配源，否则只看到 MODEL_3 模型会提示「不适用于这个车型」
+                     if grep -q '"car"[[:space:]]*:[[:space:]]*"MODEL_Y"' /home/thirdparty/apviz-models/data/state/state.json 2>/dev/null; then
+                       sh /home/tesla/mark-models.sh subscribe https://github.com/rapRabbit/tesla-apviz-models-y >/dev/null 2>&1
+                       echo "   已自动订阅焕新 Model Y 适配源（F1 RB22 / F1 SF-26 可选）"
+                     fi
                    else echo "!! 安装未完成：安装包可能没下完整，再点一次「安装启动」会自动续传补齐"; fi
                  else echo "!! 缺少 /home/tesla/mark-models.sh，请先在网页端重新上传"; fi ;;
     usbroot)     echo ">> Root U 盘 / SSH 通道：当前已连通，属面板基础，无需安装；用面板「一键部署车机补丁包」更新车机端" ;;
@@ -562,6 +575,33 @@ snapshot_one(){
 # 产生 /thirdparty/web-apps//deleted 空层盖住 /usr/tesla/UI/assets/web-apps，
 # 导致 Box 商店、工具箱等所有图标同时消失。此处只卸载这类异常叠挂层，
 # 保留 PlaidBox 的 /run/appstore/merged-webapps 层，并把模型管理器图标直接落在可见层。
+# 侧载图标的持久备份（不受上游 install.sh / PlaidBox sync 影响）
+restore_sideload_icons(){
+  STORE=/var/car-menu/sideload-icons
+  mkdir -p "$WEBAPPS"
+  [ -d "$STORE" ] || return 0
+  for sd in "$STORE"/*/; do
+    sid="$(basename "$sd")"
+    [ -f "$sd/webapp.json" ] || continue
+    [ -d "$WEBAPPS/$sid" ] && continue
+    cp -a "$sd" "$WEBAPPS/$sid" 2>/dev/null || continue
+    chmod -R a+rX "$WEBAPPS/$sid" 2>/dev/null
+  done
+  # 模型管理器图标若尚未进持久备份，直接从上游安装目录补
+  if [ -d /home/thirdparty/apviz-models/webapp/tesla.apvizmodels ] &&
+     [ ! -d "$WEBAPPS/tesla.apvizmodels" ]; then
+    cp -a /home/thirdparty/apviz-models/webapp/tesla.apvizmodels "$WEBAPPS/tesla.apvizmodels" 2>/dev/null
+    chmod -R a+rX "$WEBAPPS/tesla.apvizmodels" 2>/dev/null
+  fi
+  # 重启 UI / PlaidBox sync 后保证管理器补丁、双车型清单与进程都在
+  if [ -f /home/thirdparty/apviz-models/scripts/start.sh ]; then
+    [ -x /home/tesla/apviz-bin-patch.sh ] && sh /home/tesla/apviz-bin-patch.sh >/dev/null 2>&1
+    [ -x /home/tesla/apviz-catalog-fix.sh ] && sh /home/tesla/apviz-catalog-fix.sh >/dev/null 2>&1
+    pgrep -x apviz-modelsd >/dev/null 2>&1 || sh /home/thirdparty/apviz-models/scripts/start.sh >/dev/null 2>&1
+  fi
+  return 0
+}
+
 clean_webapps_overlay(){
   n=0
   while [ "$n" -lt 8 ]; do
@@ -576,25 +616,38 @@ clean_webapps_overlay(){
       *) break ;;
     esac
   done
-  if [ -d /home/thirdparty/apviz-models/webapp/tesla.apvizmodels ] &&
-     [ -d "$WEBAPPS" ] && [ ! -d "$WEBAPPS/tesla.apvizmodels" ]; then
-    cp -a /home/thirdparty/apviz-models/webapp/tesla.apvizmodels "$WEBAPPS/tesla.apvizmodels" 2>/dev/null
-    chmod -R a+rX "$WEBAPPS/tesla.apvizmodels" 2>/dev/null
+  # 异常叠挂清理后，可见层可能被清空：按 PlaidBox merged 层全量补回商店/工具箱图标，
+  # 再从持久备份补回侧载图标（WiFi 热点、车辆模型管理器），避免只补单个图标仍缺应用。
+  if [ -d /run/appstore/merged-webapps ] && [ -d "$WEBAPPS" ]; then
+    for vd in /run/appstore/merged-webapps/*/; do
+      vid="$(basename "$vd")"
+      [ -f "$vd/webapp.json" ] || continue
+      [ -d "$WEBAPPS/$vid" ] && continue
+      cp -a "$vd" "$WEBAPPS/$vid" 2>/dev/null || continue
+      chmod -R a+rX "$WEBAPPS/$vid" 2>/dev/null
+    done
   fi
-  [ "$n" -gt 0 ] && echo ">> 已清理 $n 层异常叠挂，恢复 Box 商店与工具箱图标"
+  restore_sideload_icons
+  [ "$n" -gt 0 ] && echo ">> 已清理 $n 层异常叠挂，并补回 Box 商店、工具箱与侧载图标"
   return 0
 }
 
-# 车机功能栏最上层是独立叠加层（/usr/tesla/UI/assets/web-apps），PlaidBox sync 只更新
-# /run/appstore/merged-webapps；每次装/删后必须把已装应用同步到可见层，图标才会出现/消失。
+# PlaidBox sync 更新 /run/appstore/merged-webapps；多数情况下 /usr/tesla/UI/assets/web-apps
+# 就是它的 bind mount（同一 inode）。此时绝不能对可见层做「先删后拷」或按 APPIDS 清理，
+# 否则会把 Box 商店、工具箱和所有系统图标原地删光——这正是「安装模型管理器后图标全消失」的根因。
 sync_visible_apps(){
   clean_webapps_overlay
   /bin/bash "$CTL" sync >/dev/null 2>&1
   clean_webapps_overlay
   MERGED=/run/appstore/merged-webapps
-  mkdir -p "$WEBAPPS"
-  # 必须从 PlaidBox 生成的 merged 层同步：里面 webapp.json 端口、config 与 bridge.js
-  # 才是正确的；直接拷原始 $SRC 会把 Box 商店地址覆盖成失效端口导致进不去。
+  mkdir -p "$WEBAPPS" "$MERGED"
+  if [ "$(stat -c '%d:%i' "$WEBAPPS" 2>/dev/null)" = "$(stat -c '%d:%i' "$MERGED" 2>/dev/null)" ]; then
+    # 同一目录：merged 层已经由 appstore-ctl sync 重建，只需补回侧载图标
+    restore_sideload_icons
+    /sbin/sv restart qtcar >/dev/null 2>&1
+    return 0
+  fi
+  # 独立可见层：必须从 PlaidBox 生成的 merged 层同步（端口/config/bridge.js 才正确）
   for vd in "$MERGED"/*/; do
     vid="$(basename "$vd")"
     [ -f "$vd/webapp.json" ] || continue
@@ -605,8 +658,9 @@ sync_visible_apps(){
   for vd in "$WEBAPPS"/*/; do
     vid="$(basename "$vd")"
     [ -f "$MERGED/$vid/webapp.json" ] && continue
-    case " $APPIDS kaiser.wifihotspot " in *" $vid "*) rm -rf "$vd" ;; esac
+    case " $APPIDS kaiser.wifihotspot tesla.apvizmodels " in *" $vid "*) rm -rf "$vd" ;; esac
   done
+  restore_sideload_icons
   # 只重启 QtCar 功能栏，不动 chromium-webapp-http 的活跃指针
   /sbin/sv restart qtcar >/dev/null 2>&1
 }
@@ -938,9 +992,8 @@ case "${1:-status}" in
     esac ;;
 
   icons)
-    echo ">> 一键刷新应用/图标（同步 + 重载 UI）"
-    bash "$CTL" sync
-    bash "$CTL" reload-ui
+    echo ">> 一键刷新应用/图标（同步 + 补回侧载图标 + 重载 UI）"
+    sync_visible_apps
     ;;
 
   ui)
