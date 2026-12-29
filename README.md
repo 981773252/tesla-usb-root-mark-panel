@@ -8,6 +8,24 @@
 
 > 仅用于已取得合法 Root 权限的自有车辆研究与个人使用。刷写前请在 **P 挡** 操作，并保留原厂文件备份；改动车机系统存在风险，请自行承担。
 
+### 实车验证范围（请先看）
+
+| 平台                               | 状态          | 说明                                                    |
+| -------------------------------- | ----------- | ----------------------------------------------------- |
+| **4.0 车机（INFOZ 2026.26.200.11）** | ✅ **已实车通过** | 作者本人车辆实测：U 盘 Root 通道、SSH 隧道、功能仓库各项补丁安装与回退均通过          |
+| **阿童木等其他车机版本**                   | ⚠️ **未测试**  | 不要直接照搬 `patches/sites.conf` 的偏移；请先按第五节拉取原厂文件重定位，再逐项安装 |
+
+---
+
+## 一·五、U 盘刷不进去怎么办：AI 刷机助手
+
+在「U 盘 Root 写入」页点击 **「AI 帮我刷（诊断 → 自动修复 → 写入）」**，或进入「图文教程 / AI 刷机」标签：
+
+1. **自动诊断**：读取系统权限、外接 USB 标识、512B 逻辑扇区、MBR / GPT、尾部未分配空间、卷占用、未恢复备份与上次写入报错，列出精确原因与图文修复步骤。
+2. **能自动修的直接修**：卷被占用 → 自动卸载；预检通过 → 自动备份原 N-2 扇区 → 写入 → 逐字<u>节回读校验；失败会标记为「需恢复」，不会把负载误当原始扇区备份。</u>
+3. **<u>分区布局不对（GPT / 尾部无空闲）</u>**<u>：给出对应系统的精确命令；确认勾选「我已备份数据」后，助手会</u>**<u>只针对选中的外置 U 盘</u>**<u>重建为 MBR + 4G FAT32（尾部留空），然后自动重新写入。特权脚本独立复核「可移动 / 非系统盘 / USB 总线 / 容量 ≤512GB」，拒绝内置硬盘。</u>
+4. **<u>仍然不行</u>**<u>：点「复制诊断报告」，把系统信息、设备预检结果与错误原文发给 AI 继续分析，避免反复来回描述。</u>
+
 ---
 
 ## 一、快速开始（Windows / macOS 一键启动）
@@ -41,24 +59,27 @@ Tesla-USB-Root/
 
 不想每次都打开终端？用对应系统的一键安装器，会把面板装到本机并创建桌面图标，以后双击图标即可打开：
 
-| 系统 | 一键安装 | 说明 |
-|---|---|---|
-| Windows 10 / 11 | 双击 `INSTALL-Windows.bat`（或单文件 `Tesla-Mark-Panel-Setup-Windows.bat`） | 安装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，自动创建桌面与开始菜单快捷方式并立即启动；以后双击桌面「Tesla Mark Panel」即可 |
-| macOS | 打开 `Tesla-Mark-Panel-Mac.dmg`，把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用，双击直接启动面板并打开浏览器，无需终端 |
+| 系统              | 一键安装                                                                                      | 说明                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Windows 10 / 11（**免装 Python，推荐**） | 下载 `Tesla-Mark-Panel-Windows-免Python.zip`（约 11 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内含官方 Windows 嵌入式 Python 3.12.9，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；干净电脑也能直接跑 |
+| Windows（已装 Python 3.9+，单文件） | 双击 `Tesla-Mark-Panel-Setup-Windows.bat`（约 0.6 MB） | 单文件自解压安装器（内嵌完整源码 ZIP，含 CRC 校验），需电脑已装 Python 3.9+ 并加入 PATH |
+| macOS | 打开 `Tesla-Mark-Panel-Mac.dmg`（约 0.9 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+ |
 
-> 首次运行需要 **Python 3.9+**（Windows 安装时勾选 `Add python.exe to PATH`；macOS 若提示安装命令行工具，按提示安装或到 python.org 下载）。
-> macOS 若因未签名被 Gatekeeper 拦截：在「访达」中**右键点应用 → 打开 → 打开**一次即可，之后可正常双击。
-> 卸载：Windows 删除 `%LOCALAPPDATA%\Tesla-Mark-Panel` 与桌面快捷方式；macOS 把应用拖到废纸篓。所有 U 盘备份默认在用户主目录，不会被安装器删除。
+> **为什么安装包这么小？** 本工具是「本地 Python 网页控制台 + 车机补丁脚本」，不含任何车机固件或大体积二进制：源码压缩后约 420 KB，补丁表 `patches/sites.conf` 只是几十 KB 的字节偏移配置，连上车机后才按需读取/写入。所以 0.6 MB（Windows 源码单文件）/ 0.9 MB（macOS .app）是正常的；需要零依赖就用 11 MB 的 Windows 免 Python 版。  
+> **系统要求**：Windows 免 Python 版无需任何预装环境；单文件版与 macOS 版需要 Python 3.9+（macOS 若提示安装命令行工具，按提示安装或到 python.org 下载）。  
+> **安全提示**：未签名 `.bat` 可能被 Windows SmartScreen 提示，点「更多信息 → 仍要运行」；macOS 被 Gatekeeper 拦截时在「访达」中**右键点应用 → 打开 → 打开**一次即可。  
+> **卸载**：Windows 运行安装目录里的 `UNINSTALL-Windows.bat`；macOS 把应用拖到废纸篓。所有 U 盘备份默认在用户主目录，不会被安装器删除。
 
-### 4. 面板五个标签页
+### 4. 面板标签页与图文讲解
 
-| 标签 | 用途 |
-|---|---|
-| ① U 盘 / SSH 通道 | 制作 / 修复 Root U 盘，启动车机反连 SSH，建立隧道 |
-| ② 车机配置开关 | 按真实数据键读写并回读校验；Mark 优化项直接联动补丁安装 / 回退 |
-| ③ 应用与快捷开关 / 功能仓库 | 所有应用的安装 / 删除，以及各 GitHub 功能仓库补丁的一键安装 / 回退 |
-| ④ 车机模型 / SR | 车辆模型订阅与 SR 显示增强（车道平滑） |
-| ⑤ 终端 / 日志 | 查看执行输出与历史记录 |
+| 标签               | 用途                                                                         |
+| ---------------- | -------------------------------------------------------------------------- |
+| U 盘 Root 写入      | 制作 / 修复 Root U 盘，预检并写入 N-2 扇区，备份与恢复                                        |
+| 车机 Tailscale 入口  | 生成 U 盘一键命令、打包离线包、三种车机安装方式                                                  |
+| 车机 Root SSH      | ① U 盘 / SSH 通道、② 配置开关、③ 应用与快捷开关 / 功能仓库图文卡片、④ 自定义命令、⑤ 文件管理、⑥ Mark 优化、⑦ 车辆模型 |
+| **图文教程 / AI 刷机** | **5 张流程示意图 + U 盘刷不进去时的 AI 自动诊断 / 修复 / 重刷**                                 |
+
+面板内置图文流程（第 4 个标签）：① 一键安装与桌面图标 → ② U 盘 MBR 布局与 N-2 扇区位置 → ③ 驻车插拔与反连 SSH 隧道 → ④ 网页开关与补丁字节校验闭环 → ⑤ 跨固件重定位与 AI 兜底；同时在「③ 应用与快捷开关」中为每一个应用与功能仓库模块提供独立图标卡片，可直接安装 / 删除。
 
 ---
 
@@ -71,14 +92,12 @@ Tesla-USB-Root/
 3. 把 U 盘插到车机手套箱 USB 口，按面板提示在车机屏幕上触发 U 盘 Root 标记（仪表 / 中控出现 U 盘图标后拔插一次）。
 4. 车机端的 `revwatch.sh` 会反连到电脑的 `2222` 端口；面板点击「启动 SSH 隧道」后，网页端即可执行车机命令（本机 `2200` → 车机反连）。
 5. 首次部署车机端总控脚本与补丁表：
-
    ```bash
    # macOS / Linux，SSH 隧道已连通时
    sh scripts/install-car-bundle.sh
    # 或直连车机局域网 IP
    sh scripts/install-car-bundle.sh 192.168.21.2 22
    ```
-
    它会把 `mark-apps.sh`、`autorestore.sh`、`mark-models.sh` 和 `patches/sites.conf` 上传到车机持久目录 `/var/car-menu/`，并打印当前真实功能状态。
 
 > 反连隧道依赖电脑与车机在同一网络（手机/家用 Wi-Fi 热点均可）；若 IP 变化，在面板「①」重新点启动即可。
@@ -87,23 +106,25 @@ Tesla-USB-Root/
 
 ## 三、功能仓库与对应补丁明细（全部可装可删）
 
-车机端总控：`/home/tesla/mark-apps.sh`，用法 `sh /home/tesla/mark-apps.sh feature <ID> on|off|status`。
-**所有 ELF 补丁写入前都会逐点校验原厂字节，字节不匹配立即整组取消，绝不半刷；重复点击幂等，字节没变化不会重启 UI。**
+|                                                                                   |     |           |
+| --------------------------------------------------------------------------------- | --- | --------- |
+| 车机端总控：`/home/tesla/mark-apps.sh`，用法 \`sh /home/tesla/mark-apps.sh feature <ID> on | off | status\`。 |
+| **所有 ELF 补丁写入前都会逐点校验原厂字节，字节不匹配立即整组取消，绝不半刷；重复点击幂等，字节没变化不会重启 UI。**                  |     |           |
 
-| 面板功能 ID | 来源仓库 | 实际改动 | 安装命令 | 删除命令 |
-|---|---|---|---|---|
-| `autoshift` 自动换挡 | [ZZctines/tesla-infoz-drive-modes-tlssc](https://github.com/ZZctines/tesla-infoz-drive-modes-tlssc) | GUI 2 处 + VAPI 2 处 ELF 补丁 + `GUI_autoshiftDR` / `VAPI_smartShiftStatus` | `feature autoshift on` | `feature autoshift off` |
-| `summon` 智能召唤距离 | [ZZctines/tesla-infoz-smart-summon-utils](https://github.com/ZZctines/tesla-infoz-smart-summon-utils) | GUI 2 处固定 1000m + Utils 1 处关闭配置变化重启 | `feature summon on` | `feature summon off` |
-| `theater` 行车观影 / 剧场 | [ZZctines/tesla-infoz-theater-video](https://github.com/ZZctines/tesla-infoz-theater-video) | GUI 12 处 ELF 补丁（逐点，不整库卸载） | `feature theater on` | `feature theater off` |
-| `fsdcontrol` FSD 控制权 | [981773252/tesla-infoz-fsd-control](https://github.com/981773252/tesla-infoz-fsd-control) | GUI 12 处 + VAPI 16 处 ELF 补丁 + `GUI_fsdControlEnabled`（默认关闭，需要时再开） | `feature fsdcontrol on` | `feature fsdcontrol off` |
-| `livecam-car` 车侧实时摄像头 | [Bu-TianLie/tesla-cn-live-camera-mod](https://github.com/Bu-TianLie/tesla-cn-live-camera-mod) | GUI 4 处 + QtCarServer 4 处、`hermes-livestream` 去工厂门控、`remote_dashcam_enabled`、摄像头动态值整组 | `feature livecam-car on` | `feature livecam-car off` |
-| `sentry` 哨兵 / 远程哨兵录像 | 同上（前置条件） | `GUI_sentryModeDefaultRequest`、`GUI_sentryModeCameraDetection`、`GUI_sentryModeUserAgreement`、`remote_photobooth_enabled` | `feature sentry on` | `feature sentry off` |
-| `lanesmooth` SR 显示增强 | [981773252/lane-smooth-tesla](https://github.com/981773252/lane-smooth-tesla) | `libApVizGodot` + `ap_visualization.zip` 绑定挂载，哈希校验后启停 apviz | `apviz on` | `apviz off` |
-| `wifihotspot` 车机 WiFi 热点 | [KumamotoX/tesla-wifi-hotspot-plaidbox](https://github.com/KumamotoX/tesla-wifi-hotspot-plaidbox) | PlaidBox L4 离线包 `kaiser.wifihotspot` 侧载 + 可见层同步；删除走官方卸载清理 AP/DHCP/路由/NAT | `feature wifihotspot on` | `feature wifihotspot off` |
-| `mgr` 车辆模型管理器 | [DooperJ/MCU2-Model-Manager](https://github.com/DooperJ/MCU2-Model-Manager) | `mark-models.sh` 安装 / 注册 / 启动 / 停止 + 桌面图标注册与清理 | `feature mgr on` | `feature mgr off` |
-| `appstore.hub` 及内置应用 | PlaidBox 官方应用通道 | `install` / `remove` + 离线快照 `.tpkg.tar.gz` + 可见功能栏同步 | `install <app_id>` | `remove <app_id>` |
+| 面板功能 ID                  | 来源仓库                                                                                                  | 实际改动                                                                                                                     | 安装命令                     | 删除命令                      |
+| ------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------ | ------------------------- |
+| `autoshift` 自动换挡         | [ZZctines/tesla-infoz-drive-modes-tlssc](https://github.com/ZZctines/tesla-infoz-drive-modes-tlssc)   | GUI 2 处 + VAPI 2 处 ELF 补丁 + `GUI_autoshiftDR` / `VAPI_smartShiftStatus`                                                  | `feature autoshift on`   | `feature autoshift off`   |
+| `summon` 智能召唤距离          | [ZZctines/tesla-infoz-smart-summon-utils](https://github.com/ZZctines/tesla-infoz-smart-summon-utils) | GUI 2 处固定 1000m + Utils 1 处关闭配置变化重启                                                                                      | `feature summon on`      | `feature summon off`      |
+| `theater` 行车观影 / 剧场      | [ZZctines/tesla-infoz-theater-video](https://github.com/ZZctines/tesla-infoz-theater-video)           | GUI 12 处 ELF 补丁（逐点，不整库卸载）                                                                                                | `feature theater on`     | `feature theater off`     |
+| `fsdcontrol` FSD 控制权     | [981773252/tesla-infoz-fsd-control](https://github.com/981773252/tesla-infoz-fsd-control)             | GUI 12 处 + VAPI 16 处 ELF 补丁 + `GUI_fsdControlEnabled`（默认关闭，需要时再开）                                                        | `feature fsdcontrol on`  | `feature fsdcontrol off`  |
+| `livecam-car` 车侧实时摄像头    | [Bu-TianLie/tesla-cn-live-camera-mod](https://github.com/Bu-TianLie/tesla-cn-live-camera-mod)         | GUI 4 处 + QtCarServer 4 处、`hermes-livestream` 去工厂门控、`remote_dashcam_enabled`、摄像头动态值整组                                    | `feature livecam-car on` | `feature livecam-car off` |
+| `sentry` 哨兵 / 远程哨兵录像     | 同上（前置条件）                                                                                              | `GUI_sentryModeDefaultRequest`、`GUI_sentryModeCameraDetection`、`GUI_sentryModeUserAgreement`、`remote_photobooth_enabled` | `feature sentry on`      | `feature sentry off`      |
+| `lanesmooth` SR 显示增强     | [981773252/lane-smooth-tesla](https://github.com/981773252/lane-smooth-tesla)                         | `libApVizGodot` + `ap_visualization.zip` 绑定挂载，哈希校验后启停 apviz                                                              | `apviz on`               | `apviz off`               |
+| `wifihotspot` 车机 WiFi 热点 | [KumamotoX/tesla-wifi-hotspot-plaidbox](https://github.com/KumamotoX/tesla-wifi-hotspot-plaidbox)     | PlaidBox L4 离线包 `kaiser.wifihotspot` 侧载 + 可见层同步；删除走官方卸载清理 AP/DHCP/路由/NAT                                                 | `feature wifihotspot on` | `feature wifihotspot off` |
+| `mgr` 车辆模型管理器            | [DooperJ/MCU2-Model-Manager](https://github.com/DooperJ/MCU2-Model-Manager)                           | `mark-models.sh` 安装 / 注册 / 启动 / 停止 + 桌面图标注册与清理                                                                           | `feature mgr on`         | `feature mgr off`         |
+| `appstore.hub` 及内置应用     | PlaidBox 官方应用通道                                                                                       | `install` / `remove` + 离线快照 `.tpkg.tar.gz` + 可见功能栏同步                                                                     | `install <app_id>`       | `remove <app_id>`         |
 
-> `feat.usbroot` 是本面板的基础通道，**不可删除**（删除会导致网页端失联），面板中不提供删除按钮。
+> `feat.usbroot` 是本面板的基础通道，**不可删除**（删除会导致网页端失联），面板中不提供删除按钮。  
 > `livecam-own` / `ipa` 属手机端改包（LSPosed / 签名 IPA），不在车机改动。
 
 ### 关于图标同步（重要）
@@ -116,16 +137,16 @@ Tesla-USB-Root/
 
 普通配置键通过 `ldvs` 读取，写入走 `/usr/local/bin/sdv` 并回读校验；**与功能仓库关联的键会自动转为真实补丁安装 / 回退**，不再只写一个会被重启重置的数据值：
 
-| 配置键 | 说明 | 开关联动 |
-|---|---|---|
-| `GUI_autoshiftDR` / `VAPI_smartShiftStatus` | 自动换挡 | → `feature autoshift on/off` |
-| `GUI_smartSummonLeashTravelMeters` / `ProximityMeters` | 智能召唤距离（1000m） | → `feature summon on/off` |
-| `FEATURE_CamViewerServiceEnabled`、`GUI_CamViewerServiceEnabled`、`GUI_mobileCameraAccessEnabled`、`GUI_mobileAccessEnabled`、`FEATURE_webcamEnabled` | 实时摄像头整组 | → `feature livecam-car on/off` |
-| `GUI_sentryModeDefaultRequest`、`GUI_sentryModeCameraDetection`、`GUI_sentryModeUserAgreement`、`GUI_silentSentryMode` | 哨兵模式 | → `feature sentry on/off` |
-| `GUI_autoHiLoBeamOnRequest` | 远光灯优化（AP 下同样生效） | `highbeam on/off` |
-| `MUSIC_appDismissGestureEnabled` | 红果顶栏下滑手势 | `hongguo on/off` |
-| `FEATURE_enableGrokEarlyAccess`、`FEATURE_enableGrokForcedOverride`、`MEDIA_needAuthToken` | Grok 入口保留（受保护值走 `DataSetValueRequest`） | 由 `grok-keepalive-loop.sh` 保活 |
-| 其它 `FEATURE_*` / `GUI_*` 键 | 原生配置读写（注意部分为受保护值，重启可能被服务端重置） | 直接读写并回读 |
+| 配置键                                                                                                                                               | 说明                                     | 开关联动                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------ |
+| `GUI_autoshiftDR` / `VAPI_smartShiftStatus`                                                                                                       | 自动换挡                                   | → `feature autoshift on/off`   |
+| `GUI_smartSummonLeashTravelMeters` / `ProximityMeters`                                                                                            | 智能召唤距离（1000m）                          | → `feature summon on/off`      |
+| `FEATURE_CamViewerServiceEnabled`、`GUI_CamViewerServiceEnabled`、`GUI_mobileCameraAccessEnabled`、`GUI_mobileAccessEnabled`、`FEATURE_webcamEnabled` | 实时摄像头整组                                | → `feature livecam-car on/off` |
+| `GUI_sentryModeDefaultRequest`、`GUI_sentryModeCameraDetection`、`GUI_sentryModeUserAgreement`、`GUI_silentSentryMode`                               | 哨兵模式                                   | → `feature sentry on/off`      |
+| `GUI_autoHiLoBeamOnRequest`                                                                                                                       | 远光灯优化（AP 下同样生效）                        | `highbeam on/off`              |
+| `MUSIC_appDismissGestureEnabled`                                                                                                                  | 红果顶栏下滑手势                               | `hongguo on/off`               |
+| `FEATURE_enableGrokEarlyAccess`、`FEATURE_enableGrokForcedOverride`、`MEDIA_needAuthToken`                                                          | Grok 入口保留（受保护值走 `DataSetValueRequest`） | 由 `grok-keepalive-loop.sh` 保活  |
+| 其它 `FEATURE_*` / `GUI_*` 键                                                                                                                        | 原生配置读写（注意部分为受保护值，重启可能被服务端重置）           | 直接读写并回读                        |
 
 ---
 
@@ -135,7 +156,6 @@ Tesla-USB-Root/
 
 1. 让对方先把车机恢复到**未刷任何本面板补丁**的状态（或先逐项 `feature <id> off` 回退）。
 2. 从车机拉取 4 个原厂文件到电脑的 `stock_bins/` 目录：
-
    ```bash
    mkdir -p stock_bins
    scp root@<车机IP>:/usr/tesla/UI/lib/libQtCarGUI.so.1.0.0 stock_bins/
@@ -143,13 +163,10 @@ Tesla-USB-Root/
    scp root@<车机IP>:/usr/tesla/UI/lib/libQtCarUtils.so.1.0.0 stock_bins/
    scp root@<车机IP>:/usr/tesla/UI/bin/QtCarServer stock_bins/
    ```
-
 3. 按原厂指令字节自动重定位：
-
    ```bash
    python3 scripts/relocate_patches.py --bins stock_bins --out my-sites.conf
    ```
-
    脚本会逐条验证原偏移；找不到就在小窗口 / 全文件按唯一字节序列定位；若字节不存在或不唯一会直接报错并停止（不会生成危险配置）。
 4. 把生成的 `my-sites.conf` 覆盖到车机 `/var/car-menu/mark-apps-bundle/sites.conf`，然后回到网页端逐项安装。`mark-apps.sh` 会自动读取该文件覆盖内嵌偏移。
 5. 任何一项安装时若出现「字节非预期，已取消，未改动任何文件」，说明这项补丁不适用当前固件，**请勿强行修改偏移**，把车上 `/etc/customer-version` 和报错发给维护者。
