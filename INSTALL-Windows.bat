@@ -1,0 +1,81 @@
+@echo off
+chcp 65001 >nul 2>nul
+setlocal EnableExtensions
+title Tesla Mark Panel - 一键安装
+
+echo ============================================================
+echo   Tesla USB Root · Mark 面板 —— Windows 一键安装
+echo ============================================================
+echo.
+
+set "SRC=%~dp0"
+if "%SRC:~-1%"=="\" set "SRC=%SRC:~0,-1%"
+if not exist "%SRC%\app.py" set "SRC=%SRC%\Tesla-Mark-Panel"
+if not exist "%SRC%\app.py" (
+  echo [错误] 找不到 app.py，请完整解压安装包后再运行。
+  pause
+  exit /b 1
+)
+
+set "DEST=%LOCALAPPDATA%\Tesla-Mark-Panel"
+echo 安装目录：%DEST%
+echo 源目录  ：%SRC%
+echo.
+
+set "PY="
+where py >nul 2>nul
+if %errorlevel%==0 (
+  py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)" >nul 2>nul
+  if %errorlevel%==0 set "PY=py -3"
+)
+if not defined PY (
+  where python >nul 2>nul
+  if %errorlevel%==0 (
+    python -c "import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)" >nul 2>nul
+    if %errorlevel%==0 set "PY=python"
+  )
+)
+if not defined PY (
+  echo [错误] 未检测到 Python 3.9 及以上版本。
+  echo 请到 https://www.python.org/downloads/windows/ 下载安装，
+  echo 安装时务必勾选 "Add python.exe to PATH"，然后重新双击本文件。
+  echo.
+  pause
+  exit /b 1
+)
+echo 已检测到 Python：%PY%
+echo 正在复制程序文件…
+if not exist "%DEST%" mkdir "%DEST%" >nul 2>&1
+robocopy "%SRC%" "%DEST%" /E /COPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /XD rootssh_runtime backups >nul
+if %errorlevel% GTR 7 (
+  echo [错误] 文件复制失败（robocopy 退出码 %errorlevel%）。
+  pause
+  exit /b 1
+)
+
+echo 正在创建桌面与开始菜单快捷方式…
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$dest='%DEST%'; $desktop=[Environment]::GetFolderPath('Desktop'); $menu=[Environment]::GetFolderPath('Programs'); $shell=New-Object -ComObject WScript.Shell; foreach($pair in @(@($desktop,'Tesla Mark Panel.lnk'),@($menu,'Tesla Mark Panel.lnk'))){ $lnk=$shell.CreateShortcut((Join-Path $pair[0] $pair[1])); $lnk.TargetPath=(Join-Path $dest 'START-Windows.bat'); $lnk.WorkingDirectory=$dest; $lnk.IconLocation=(Join-Path $dest 'assets\icon.ico') + ',0'; $lnk.Description='Tesla USB Root Mark 面板（本地网页控制台）'; $lnk.Save() }" >nul 2>&1
+
+(
+echo @echo off
+echo chcp 65001 ^>nul 2^>nul
+echo echo 正在卸载 Tesla Mark Panel…
+echo del /F /Q "%%USERPROFILE%%\Desktop\Tesla Mark Panel.lnk" 2^>nul
+echo del /F /Q "%%APPDATA%%\Microsoft\Windows\Start Menu\Programs\Tesla Mark Panel.lnk" 2^>nul
+echo rmdir /S /Q "%%~dp0"
+echo echo 已卸载。U 盘备份目录未删除。
+echo pause
+) > "%DEST%\UNINSTALL-Windows.bat"
+
+echo.
+echo ============================================================
+echo   安装完成！正在启动面板…
+echo   以后双击桌面「Tesla Mark Panel」即可打开。
+echo   卸载：运行安装目录下的 UNINSTALL-Windows.bat
+echo ============================================================
+echo.
+start "" "%DEST%\START-Windows.bat"
+timeout /t 2 >nul
+endlocal
+exit /b 0
