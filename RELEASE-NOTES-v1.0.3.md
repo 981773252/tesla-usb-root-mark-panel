@@ -11,7 +11,7 @@
 - 本地化 **Model Y 10 款 + Model 3 10 款**（共 20 款、852 个资源文件、1580 张环绕预览图）。
 - 网页端「⑦ 车辆模型」新增两条 ARC 10 车型栏、本地预览图与一键导入；车机端 `arc10-install.sh` 一键导入。
 - 打包脚本 `build-arc10-bundle.py`、车机 App 编译脚本 `build-apviz-app.sh` + Ubuntu noble 工具链、`apply-arc10-and-app.sh` 明日实车一键部署脚本已就位。
-- 大体积离线资源不再塞进基础安装包，改为网页端**首次使用时按需从本 Release 下载**（或点「下载离线模型预览资源」）。
+- **ARC 10 离线模型、1580 张预览图与编译工具链已直接整合进 Windows / macOS 安装包**，下载一次即可离线使用，无需额外下载或解压多个附件。
 
 ### 三、功能与稳定性修复
 - 回退 FSD，仅保留行车观影补丁；放弃官方 Grok（后端按 VIN / 区域拒绝 `grok access forbidden`）。
@@ -24,15 +24,13 @@
 2. **移除易被 Defender 误报的 base64 + `-EncodedCommand` 自解压代码**：改为明文 PowerShell 下载解压，降低「Windows 已保护你的电脑 / 文件被隔离」概率。
 3. **嵌入式 Python 环境隔离**：启动前清空外部 `PYTHONHOME` / `PYTHONPATH`，设置 `PYTHONUTF8=1`，避免与已装 Python 冲突导致闪退。
 4. **批处理统一 UTF-8 BOM + CRLF**：修复中文 Windows 代码页导致的乱码与路径解析失败；安装失败写日志到 `%TEMP%\TeslaMarkPanel-launch.log`。
-5. **安装包瘦身**：大体积资源（约 230 MB）拆为 Release 附件按需下载，Windows 免 Python 包保持约 13 MB，不再因解压超时 / 磁盘不足失败。
+5. **整合为单包**：把 ARC 10 离线模型、预览图与编译工具链合并进 Windows / macOS 安装包，避免多附件下载不全导致功能缺失；Windows 仍内嵌官方 Python 3.12.9，不再因缺运行环境失败。
 
-### 五、下载与安装
-| 系统 | 推荐下载 | 说明 |
+### 五、下载与安装（只需下载对应系统的一个包）
+| 系统 | 下载 | 说明 |
 | --- | --- | --- |
-| **Windows（推荐）** | `Tesla-Mark-Panel-Windows-NoPython.zip` | 解压后双击 `Tesla-Mark-Panel\INSTALL-Windows.bat`，**无需安装 Python**，自动创建桌面图标 |
-| Windows（联网引导） | `Tesla-Mark-Panel-Setup-Windows.bat` | 双击自动下载上面的完整包并安装；若被 SmartScreen 拦截点「更多信息 → 仍要运行」 |
-| **macOS** | `Tesla-Mark-Panel-Mac.dmg` | 拖进「应用程序」或双击 `INSTALL-Mac.command`；需系统 Python 3.9+ |
-| 离线模型可选资源 | `arc10-bundle.tar.gz` / `arc10-preview.zip` / `apviz-toolchain.tar.gz` / `Tesla-Mark-Panel-Assets-v1.0.3.zip` | 网页端会自动按需下载；也可手动放到 `assets/` 对应目录 |
+| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.3.zip`（约 230 MB） | 解压后双击 `Tesla-Mark-Panel\INSTALL-Windows.bat`，**无需安装 Python**；已含 ARC 10 离线模型、1580 张预览图与编译工具链，自动创建桌面图标 |
+| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.3.dmg`（约 229 MB） | 拖进「应用程序」或双击 `INSTALL-Mac.command`；同样已含全部离线资源；需系统 Python 3.9+ |
 
 > 若 Windows 仍提示安全拦截：右键 `.bat` → 属性 → 解除锁定，或点「更多信息 → 仍要运行」；程序仅监听 `127.0.0.1`，不联网上传任何车辆数据。
 
