@@ -155,6 +155,7 @@ Tesla-USB-Root/
 | `autoshift` 自动换挡         | [ZZctines/tesla-infoz-drive-modes-tlssc](https://github.com/ZZctines/tesla-infoz-drive-modes-tlssc)   | GUI 2 处 + VAPI 2 处 ELF 补丁 + `GUI_autoshiftDR` / `VAPI_smartShiftStatus`                                                  | `feature autoshift on`   | `feature autoshift off`   |
 | `summon` 智能召唤距离          | [ZZctines/tesla-infoz-smart-summon-utils](https://github.com/ZZctines/tesla-infoz-smart-summon-utils) | GUI 2 处固定 1000m + Utils 1 处关闭配置变化重启                                                                                      | `feature summon on`      | `feature summon off`      |
 | `theater` 行车观影 / 剧场      | [ZZctines/tesla-infoz-theater-video](https://github.com/ZZctines/tesla-infoz-theater-video)           | GUI 12 处 ELF 补丁（逐点，不整库卸载）                                                                                                | `feature theater on`     | `feature theater off`     |
+| `horn` 行车喇叭 / 自定义喇叭音效 | [Bu-TianLie/coilshift-repo](https://github.com/Bu-TianLie/coilshift-repo/tree/main/horn-in-drive)    | GUI 5 处重定位 ELF 补丁（依赖 `theater` 的 8 处外放门控），绑定挂载开机恢复，不依赖 CoilShift；仅手动开启，默认原厂 | `feature horn on`        | `feature horn off`        |
 | `fsdcontrol` FSD 控制权     | [981773252/tesla-infoz-fsd-control](https://github.com/981773252/tesla-infoz-fsd-control)             | GUI 12 处 + VAPI 16 处 ELF 补丁 + `GUI_fsdControlEnabled`（默认关闭，需要时再开）                                                        | `feature fsdcontrol on`  | `feature fsdcontrol off`  |
 | `livecam-car` 车侧实时摄像头    | [Bu-TianLie/tesla-cn-live-camera-mod](https://github.com/Bu-TianLie/tesla-cn-live-camera-mod)         | GUI 4 处 + QtCarServer 4 处、`hermes-livestream` 去工厂门控、`remote_dashcam_enabled`、摄像头动态值整组                                    | `feature livecam-car on` | `feature livecam-car off` |
 | `sentry` 哨兵 / 远程哨兵录像     | 同上（前置条件）                                                                                              | `GUI_sentryModeDefaultRequest`、`GUI_sentryModeCameraDetection`、`GUI_sentryModeUserAgreement`、`remote_photobooth_enabled` | `feature sentry on`      | `feature sentry off`      |
@@ -164,7 +165,8 @@ Tesla-USB-Root/
 | `appstore.hub` 及内置应用     | PlaidBox 官方应用通道                                                                                       | `install` / `remove` + 离线快照 `.tpkg.tar.gz` + 可见功能栏同步                                                                     | `install <app_id>`       | `remove <app_id>`         |
 
 > `feat.usbroot` 是本面板的基础通道，**不可删除**（删除会导致网页端失联），面板中不提供删除按钮。  
-> `livecam-own` / `ipa` 属手机端改包（LSPosed / 签名 IPA），不在车机改动。
+> `livecam-own` / `ipa` 属手机端改包（LSPosed / 签名 IPA），不在车机改动。  
+> `horn` 仅面向自有车辆的合规研究与个人使用：原仓库的偏移只适配 2026.8.6 / 2026.38.x，本面板的 5 处偏移是按 INFOZ 2026.26.200.11 重定位并逐点校验；其他固件请先按第五节重定位。启用 Replace Horn 会替换原厂喇叭音效，请遵守当地行人警示音法规，不得用于掩盖行人警示音；`boombox-in-drive` / `fart-in-drive` 的行驶中外放补丁未提供。
 
 ### 关于图标同步（重要）
 
