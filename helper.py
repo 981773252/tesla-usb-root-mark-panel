@@ -527,6 +527,75 @@ def cmd_dismount(args) -> dict:
     return fail("dismount", message)
 
 
+def cmd_reformat(args) -> dict:
+    """AI 协助修复：把「确认是外置 USB 且非系统盘」的 U 盘重建为 MBR + 4G FAT32（尾部留空）。
+
+    仅在用户明确勾选确认后由 /api/ai-assist 调用；这里独立复核可移动 / 非系统 / 容量上限。
+    """
+    result = {"ok": False, "op": "reformat", "stage": "init", "started_at": now_iso()}
+    if args.confirm_phrase != "FORMAT-USB":
+        result.update(stage="confirm", error="缺少用户明确确认，已拒绝格式化")
+        return result
+    sysname = platform.system()
+    try:
+        if sysname == "Darwin":
+            node = args.device
+            import re
+            if not re.fullmatch(r"/dev/disk\d+", node or ""):
+                result.update(stage="args", error="设备节点格式无效")
+                return result
+            info = subprocess.run(["diskutil", "info", "-plist", node], capture_output=True, timeout=30)
+            text = info.stdout.decode("utf-8", "replace")
+            if (info.returncode != 0 or re.search(r"<key>Internal</key>\s*<true/>", text)
+                    or re.search(r"<key>RemovableMedia</key>\s*<false/>", text)):
+                result.update(stage="verify", error="该设备不是可移动外置磁盘，已拒绝格式化")
+                return result
+            if not (re.search(r"<key>RemovableMedia</key>\s*<true/>", text)
+                    or re.search(r"<key>External</key>\s*<true/>", text)):
+                result.update(stage="verify", error="无法确认该设备为外置 U 盘，已拒绝格式化")
+                return result
+            subprocess.run(["diskutil", "unmountDisk", node], capture_output=True, timeout=40)
+            proc = subprocess.run(
+                ["diskutil", "partitionDisk", node, "1", "MBR", "MS-DOS FAT32", "TESLA", "4G"],
+                capture_output=True, text=True, timeout=180)
+            if proc.returncode != 0:
+                result.update(stage="diskutil", error=(proc.stderr or proc.stdout or "格式化失败").strip()[:400])
+                return result
+            result.update(ok=True, stage="done", message="已重建为 MBR / FAT32 4G，尾部保持未分配",
+                          finished_at=now_iso())
+            return result
+        if sysname == "Windows":
+            disk = int(args.disk)
+            ps = (
+                "$ErrorActionPreference='Stop'\n"
+                "$d = Get-Disk -Number %d -ErrorAction Stop\n"
+                "if ($d.IsSystem -or $d.IsBoot -or $d.IsReadOnly) { Write-Output 'ERROR:系统盘或只读盘，拒绝操作'; exit 1 }\n"
+                "if ($d.BusType -ne 'USB' -and $d.BusType -ne 'SD') { Write-Output 'ERROR:非 USB 可移动磁盘，拒绝操作'; exit 1 }\n"
+                "if ($d.Size -gt 512GB) { Write-Output 'ERROR:磁盘过大，疑似内置硬盘，拒绝操作'; exit 1 }\n"
+                "$lines = @('select disk %d','clean','convert mbr','create partition primary size=4096','format fs=fat32 quick label=TESLA','exit')\n"
+                "$crlf = ([string][char]13) + ([string][char]10)\n"
+                "$dp = ($lines -join $crlf) + $crlf\n"
+                "$f = Join-Path $env:TEMP ('tesla_dp_' + [guid]::NewGuid().ToString('N') + '.txt')\n"
+                "[IO.File]::WriteAllText($f, $dp)\n"
+                "try { diskpart /s $f | Out-Null; if ($LASTEXITCODE -ne 0) { Write-Output 'ERROR:diskpart 执行失败'; exit 1 }; Write-Output 'REFORMATTED' }\n"
+                "finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }\n"
+            ) % (disk, disk)
+            encoded = base64.b64encode(ps.encode("utf-16-le")).decode("ascii")
+            proc = subprocess.run([_powershell_exe(), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+                                  capture_output=True, text=True, timeout=240)
+            out = (proc.stdout or proc.stderr or "").strip()
+            if proc.returncode != 0 or "REFORMATTED" not in out:
+                result.update(stage="diskpart", error=out.replace("ERROR:", "").strip()[:400] or "格式化失败")
+                return result
+            result.update(ok=True, stage="done", message="已重建为 MBR / FAT32 4096MB，尾部保持未分配",
+                          finished_at=now_iso())
+            return result
+        result.update(stage="platform", error="当前系统不支持自动重建分区，请按提示手动执行")
+    except Exception as exc:  # noqa: BLE001
+        result.update(stage="exception", error=f"格式化失败：{exc}")
+    return result
+
+
 def _write_result(result_file: str, result: dict) -> None:
     if not result_file:
         return
@@ -567,6 +636,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_dismount = sub.add_parser("dismount", help="Windows：临时移除该磁盘所有卷的盘符（卸载卷）")
     p_dismount.add_argument("--disk", required=True, type=int)
     p_dismount.add_argument("--result-file", default="")
+
+    p_reformat = sub.add_parser("reformat", help="AI 协助：仅对外置 U 盘重建 MBR + 4G FAT32（尾部留空）")
+    p_reformat.add_argument("--device", default="")
+    p_reformat.add_argument("--disk", default="")
+    p_reformat.add_argument("--confirm-phrase", default="")
+    p_reformat.add_argument("--result-file", default="")
     return parser
 
 
@@ -579,6 +654,8 @@ def main(argv=None) -> int:
             result = cmd_restore(args)
         elif args.command == "inspect":
             result = cmd_inspect(args)
+        elif args.command == "reformat":
+            result = cmd_reformat(args)
         else:
             result = cmd_dismount(args)
     except Exception as exc:  # noqa: BLE001 - 任何异常都要落到 result 文件里
