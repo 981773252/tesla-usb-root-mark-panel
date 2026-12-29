@@ -219,15 +219,36 @@ def build_macos(zip_path: Path) -> tuple[Path, Path, Path | None]:
     return appdir, install_cmd, dmg
 
 
+def build_windows_bundled(zip_path: Path) -> Path | None:
+    """把官方 Windows 嵌入式 Python 一起打进 ZIP，做到「解压双击即用，无需预装 Python」。"""
+    runtime_zip = DIST / "_python_embed.zip"
+    if not runtime_zip.is_file():
+        return None
+    out = DIST / "Tesla-Mark-Panel-Windows-免Python.zip"
+    with zipfile.ZipFile(zip_path) as src, zipfile.ZipFile(runtime_zip) as rt, \
+            zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as dst:
+        for info in src.infolist():
+            if info.is_dir():
+                continue
+            dst.writestr(info, src.read(info))
+        for info in rt.infolist():
+            if info.is_dir():
+                continue
+            dst.writestr(PREFIX + "runtime/" + info.filename, rt.read(info))
+        dst.writestr(PREFIX + "runtime/", b"")
+    return out
+
+
 def main() -> int:
     DIST.mkdir(parents=True, exist_ok=True)
     zip_path = DIST / "_payload.zip"
     make_payload_zip(zip_path)
     win = build_windows(zip_path)
+    win_full = build_windows_bundled(zip_path)
     appdir, mac_cmd, dmg = build_macos(zip_path)
     zip_path.unlink()
     print("已生成：")
-    for p in (win, appdir, mac_cmd, dmg):
+    for p in (win, win_full, appdir, mac_cmd, dmg):
         if p:
             print(f"  {p}  ({p.stat().st_size if p.is_file() else '目录'})")
     return 0
