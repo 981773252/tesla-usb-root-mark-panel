@@ -24,7 +24,7 @@ DIST = ROOT.parent / "dist"
 APP_NAME = "Tesla Mark Panel"
 PREFIX = "Tesla-Mark-Panel/"
 SKIP_PARTS = {"__pycache__", ".git", "rootssh_runtime", "backups"}
-SKIP_SUFFIX = (".pyc", ".DS_Store", ".bak", ".tmp")
+SKIP_SUFFIX = (".pyc", ".DS_Store", ".bak", ".tmp", ".miora")
 
 PS_EXTRACT = r"""
 $raw = [IO.File]::ReadAllText($env:TMP_SETUP_PATH)
