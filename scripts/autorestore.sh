@@ -71,6 +71,14 @@ if [ -f /var/car-menu/allplay-tesla-deploy.tar.gz ]; then
   echo $$ > /sys/fs/cgroup/memory/allplay/cgroup.procs 2>/dev/null
   cd /tmp && tar xzf /var/car-menu/allplay-tesla-deploy.tar.gz && sh /tmp/allplay-tesla/restart_media.sh 2>&1 | tail -3
 fi
+# --- SR 显示增强（lane-smooth-tesla）持久化恢复 + 保活 ---
+if [ -f /var/car-menu/feature-state/lanesmooth.on ] && [ ! -f /var/car-menu/feature-state/lanesmooth.off ] && [ -f /home/tesla/mark-apps.sh ]; then
+  sh /home/tesla/mark-apps.sh apviz on 2>&1 | tail -5
+fi
+mkdir -p /service/apviz-keepalive
+printf '#!/bin/sh\nexec /bin/sh /home/tesla/apviz-keepalive.sh\n' > /service/apviz-keepalive/run
+chmod +x /service/apviz-keepalive/run
+/sbin/sv start apviz-keepalive >/dev/null 2>&1 || true
 echo "autorestore done"
 # --- Native Grok voice bypass (car mic -> Mac whisper+GPT -> car speaker) ---
 mkdir -p /service/grok-native-bridge
