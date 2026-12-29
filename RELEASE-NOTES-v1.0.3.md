@@ -20,7 +20,7 @@
 - 蓝牙恢复原厂栈（`restore-oem-bt.sh`），已连上后不再改动。
 
 ### 四、Windows 无法运行的修复（本次重点）
-1. **单文件安装器不再依赖系统 Python**：旧版 `Tesla-Mark-Panel-Setup-Windows.bat` 只带源码，电脑没装 Python 3.9+ 会直接报「未找到 Python」，很多人误以为程序坏了。现在透明引导安装器会自动拉取**内嵌官方嵌入式 Python 3.12.9**的完整包，双击即用。
+1. **Windows 整合包不再依赖系统 Python**：旧版单文件安装器只带源码，电脑没装 Python 3.9+ 会直接报「未找到 Python」，很多人误以为程序坏了。现在整合包内嵌**官方嵌入式 Python 3.12.9**，解压双击即用。
 2. **移除易被 Defender 误报的 base64 + `-EncodedCommand` 自解压代码**：改为明文 PowerShell 下载解压，降低「Windows 已保护你的电脑 / 文件被隔离」概率。
 3. **嵌入式 Python 环境隔离**：启动前清空外部 `PYTHONHOME` / `PYTHONPATH`，设置 `PYTHONUTF8=1`，避免与已装 Python 冲突导致闪退。
 4. **批处理统一 UTF-8 BOM + CRLF**：修复中文 Windows 代码页导致的乱码与路径解析失败；安装失败写日志到 `%TEMP%\TeslaMarkPanel-launch.log`。
