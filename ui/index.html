@@ -1296,8 +1296,8 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
           <div class="rs-actions" style="margin:0 0 12px" id="rsModelsCarBtns">
             <button type="button" class="btn primary sm" data-action="rs-models-car" data-car="MODEL_Y">Model Y 车型选择</button>
             <button type="button" class="btn ghost sm" data-action="rs-models-car" data-car="MODEL_3">Model 3 车型选择</button>
-            <button type="button" class="btn ghost sm" data-action="rs-models-arc10">导入 ARC 10 离线包（Model 3 / Y 各 10 款）</button>
-            <button type="button" class="btn ghost sm" data-action="rs-models-assets">下载离线模型预览资源（首次使用）</button>
+            <button type="button" class="btn primary sm" data-action="rs-models-arc10">在线安装 ARC 10 模型（Model 3 / Y 各 10 款）</button>
+            <button type="button" class="btn ghost sm" data-action="rs-models-arc10-remove">删除 ARC 10 模型</button>
           </div>
           <div id="rsModelsRepos"></div>
           <div id="rsModelsGroups"></div>
@@ -3882,8 +3882,7 @@ const RS_MODELS = [
       { id: "sf26", name: "F1 SF-26", version: "1.1", files: 55, mb: 10.21 }
     ] },
   { car: "MODEL_Y", offline: true, repo: "https://github.com/arc10/ARC10_ModelY_Offline",
-    title: "特斯拉 Model Y · ARC 10 离线模型（10 款）", note: "离线包自带全部资源与预览图，导入后可在本车型分类下勾选；另一车型下标注「不适配」不可选",
-    previewBase: "assets/arc10/preview/model_y/models/",
+    title: "特斯拉 Model Y · ARC 10 离线模型（10 款）", note: "在上方点「在线安装 ARC 10 模型」后即可在本车型分类下勾选；另一车型下标注「不适配」不可选",
     models: [
       { id: "arcyr9", short: "r9", name: "赤影 R9 · 全包围仿赛", version: "0.9", files: 53, mb: 0.71 },
       { id: "arcyn7", short: "n7", name: "青蜂 N7 · 裸式街车", version: "0.9", files: 53, mb: 0.72 },
@@ -3897,8 +3896,7 @@ const RS_MODELS = [
       { id: "arcys1", short: "s1", name: "星刃 S1 · 开放式双座跑车", version: "0.9", files: 55, mb: 1.24 }
     ] },
   { car: "MODEL_3", offline: true, repo: "https://github.com/arc10/ARC10_Model3_Offline",
-    title: "特斯拉 Model 3 · ARC 10 离线模型（10 款）", note: "离线包自带全部资源与预览图，导入后可在本车型分类下勾选；另一车型下标注「不适配」不可选",
-    previewBase: "assets/arc10/preview/model3/models/",
+    title: "特斯拉 Model 3 · ARC 10 离线模型（10 款）", note: "在上方点「在线安装 ARC 10 模型」后即可在本车型分类下勾选；另一车型下标注「不适配」不可选",
     models: [
       { id: "arc3r9", short: "r9", name: "赤影 R9 · 全包围仿赛", version: "0.9", files: 30, mb: 0.70 },
       { id: "arc3n7", short: "n7", name: "青蜂 N7 · 裸式街车", version: "0.9", files: 30, mb: 0.71 },
@@ -3925,7 +3923,7 @@ function rsModelsPick() {
 function rsModelPreviewBase(r, m) {
   if (r.factory) return r.previewBase;
   if (r.previewBase) return r.previewBase + m.short + "/preview/";
-  return "https://raw.githubusercontent.com/" + r.repo.replace("https://github.com/", "") + "/main/models/" + m.id + "/preview/";
+  return "https://raw.githubusercontent.com/" + r.repo.replace("https://github.com/", "") + "/main/models/" + (m.short || m.id) + "/preview/";
 }
 function rsRenderModels() {
   const car = S.rs.modelsCar || "MODEL_Y";
@@ -3963,7 +3961,8 @@ function rsRenderModels() {
                 '<div class="rs-modelmeta">' + rsH(m.version) + (r.factory ? ' · 原厂自带' : ' · ' + m.files + ' 文件 · ' + m.mb + ' MB') + '</div>' +
               '</div>').join("") + '</div>' +
             (r.factory ? '' : r.offline ? '<div class="rs-actions" style="margin:8px 0 0">' +
-              '<button type="button" class="btn primary xs" data-action="rs-models-arc10">导入 ARC 10 这 10 款到车机</button>' +
+              '<button type="button" class="btn primary xs" data-action="rs-models-arc10">在线安装这 10 款</button>' +
+              '<button type="button" class="btn ghost xs" data-action="rs-models-arc10-remove" style="margin-left:6px">删除这 10 款</button>' +
               '</div>' : '<div class="rs-actions" style="margin:8px 0 0">' +
               '<button type="button" class="btn ghost xs" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-models.sh subscribe ' + rsH(r.repo) + '">订阅此仓库</button>' +
               '<button type="button" class="btn ghost xs" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-models.sh unsubscribe ' + rsH(r.repo) + '">取消订阅</button>' +
@@ -4009,26 +4008,26 @@ function rsRenderModels() {
 
 
 async function rsDoArc10Install() {
-  if (!rsTunnelUp()) { toast("车机隧道未连通，无法导入", "error"); return; }
-  toast("正在准备 ARC 10 离线包（Model 3 / Y 各 10 款，约 47.5 MB）并推送到车机…", "ok");
+  if (!rsTunnelUp()) { toast("车机隧道未连通，无法在线安装", "error"); return; }
+  toast("正在车机端在线安装 ARC 10 模型（Model 3 / Y 各 10 款，约 47.5 MB）…", "ok");
   try {
     const res = await rsApi("/api/arc10/install", {});
-    rsLog("[ARC10] " + (res.message || res.error || JSON.stringify(res)));
-    toast(res.ok ? "ARC 10 离线 20 款已导入车机" : "导入失败：" + (res.error || "未知错误"), res.ok ? "ok" : "error");
+    rsLog("[ARC10 安装] " + (res.message || res.error || JSON.stringify(res)));
+    toast(res.ok ? "ARC 10 共 20 款已在线安装到车机" : "安装失败：" + (res.error || "未知错误"), res.ok ? "ok" : "error");
   } catch (e) {
-    toast("导入失败：" + e, "error");
+    toast("安装失败：" + e, "error");
   }
 }
 
-async function rsDownloadModelAssets() {
-  toast("正在下载离线模型预览图与数据包（约 130 MB，仅首次需要）…", "ok");
+async function rsDoArc10Remove() {
+  if (!rsTunnelUp()) { toast("车机隧道未连通，无法删除", "error"); return; }
+  toast("正在从车机删除 ARC 10 的 20 款模型…", "ok");
   try {
-    const res = await rsApi("/api/assets/ensure", { kinds: ["preview", "bundle"] });
-    rsLog("[资源] " + (res.message || JSON.stringify(res)));
-    toast(res.ok ? "离线模型资源已就绪，刷新页面即可看到预览图" : "下载失败：" + (res.message || "未知错误"), res.ok ? "ok" : "error");
-    if (res.ok) rsRenderModels();
+    const res = await rsApi("/api/arc10/remove", {});
+    rsLog("[ARC10 删除] " + (res.message || res.error || JSON.stringify(res)));
+    toast(res.ok ? "ARC 10 模型已删除" : "删除失败：" + (res.error || "未知错误"), res.ok ? "ok" : "error");
   } catch (e) {
-    toast("下载失败：" + e, "error");
+    toast("删除失败：" + e, "error");
   }
 }
 
@@ -4933,7 +4932,7 @@ function rsHandleAction(action, el) {
     case "rs-cfg-export": rsDoExportCfg(); return true;
     case "rs-cfg-probe": rsDoProbeCfg(); return true;
     case "rs-models-arc10": rsDoArc10Install(); return true;
-    case "rs-models-assets": rsDownloadModelAssets(); return true;
+    case "rs-models-arc10-remove": rsDoArc10Remove(); return true;
     case "rs-models-car": {
       S.rs.modelsCar = el.dataset.car || "MODEL_Y"; S.rs.modelsPick = ""; S.rs.modelsAngle = 0; rsRenderModels();
       if (rsTunnelUp()) {
