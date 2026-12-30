@@ -672,7 +672,10 @@ select.text-input{font-family:inherit;font-size:12.5px;appearance:none;cursor:po
       </div>
     </div>
     <div class="top-status" id="topStatus"></div>
-    <button type="button" class="btn ghost sm" data-action="sponsor-open" style="margin-left:10px;flex:none">❤ 赞赏支持</button>
+    <div style="display:flex;gap:8px;margin-left:10px;flex:none">
+      <button type="button" class="btn ghost sm" data-action="check-update" id="btnCheckUpdate">检查更新</button>
+      <button type="button" class="btn ghost sm" data-action="sponsor-open">❤ 赞赏支持</button>
+    </div>
   </div>
 </header>
 
@@ -693,6 +696,8 @@ select.text-input{font-family:inherit;font-size:12.5px;appearance:none;cursor:po
       </div>
     </div>
   </section>
+
+  <section class="notice" id="updateBar" style="display:none;margin-top:-6px"></section>
 
   <nav class="tabs" id="viewTabs">
     <button type="button" class="tab active" data-action="switch-tab" data-tab="usb" id="tabUsb"><span class="ic" id="tabUsbIc"></span><span>U 盘 Root 写入</span></button>
@@ -5522,7 +5527,7 @@ function mockState() {
   }];
   return {
     ok: true,
-    app: { name: "Tesla USB Root", version: "1.0.6", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
+    app: { name: "Tesla USB Root", version: "1.0.7", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
     platform: "darwin", platform_label: "macOS · 演示数据", running_as_root: false,
     elevation: { can_write: true, method: "demo", label: "演示模式 · 模拟管理员授权" },
     fixed_in: "2026.38.5.13", tested_in: "2026.26.6.5 / 2026.26.200.11 / 2026.26.300.12",
@@ -5739,6 +5744,8 @@ function bindEvents() {
       case "ai-goto-guide": switchTab("guide"); break;
       case "ai-copy-report": copyText((aiState().diag && aiState().diag.report) || "", "AI 刷机诊断报告"); break;
       case "sponsor-open": S.modal = { type: "sponsor" }; renderModal(); break;
+      case "check-update": checkUpdate(false); return true;
+      case "update-dismiss": renderUpdateBar(null); return true;
       case "restore": case "restore-quick": openRestoreModal(el.dataset.id); break;
       case "pick-restore-device":
         if (S.modal && S.modal.type === "restore") { S.modal.deviceId = el.dataset.id; renderModal(); }
@@ -5841,10 +5848,54 @@ function bindEvents() {
   });
 }
 
+function cmpVer(a, b) {
+  const split = (v) => String(v || "").split(/[^0-9]+/).filter((x) => x !== "").map((x) => parseInt(x, 10));
+  const x = split(a), y = split(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+function renderUpdateBar(d) {
+  const bar = $("#updateBar"); if (!bar) return;
+  if (!d || !d.newer) { bar.style.display = "none"; bar.innerHTML = ""; return; }
+  const notes = String(d.notes || "").split("\n")
+    .map((l) => l.replace(/^[#>*\-\s]+/, "").trim())
+    .filter((l) => l && !/^\|/.test(l))
+    .slice(0, 3).join(" · ").slice(0, 240);
+  const url = String(d.url || "");
+  bar.style.display = "";
+  bar.innerHTML =
+    '<div class="notice-icon">' + ic("checkCircle", 16) + '</div>' +
+    '<div class="notice-body">' +
+      '<div class="notice-title">发现新版本 <b>v' + esc(d.latest) + '</b>（当前 v' + esc(d.current) + '），建议升级后再安装应用</div>' +
+      '<div class="notice-desc">' + esc(notes || "修复多项问题，建议升级到最新版。") + '</div>' +
+      '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
+        (url ? '<a class="btn primary sm" href="' + esc(url) + '" target="_blank" rel="noreferrer">前往 GitHub 下载</a>' : "") +
+        '<button type="button" class="btn ghost sm" data-action="update-dismiss">知道了</button>' +
+      '</div>' +
+    '</div>';
+}
+
+async function checkUpdate(silent) {
+  if (S.demo) return;
+  let d = null;
+  try { d = await rsApi("/api/update/check", { force: !silent }); } catch (e) { d = null; }
+  renderUpdateBar(d);
+  if (!silent) {
+    if (d && d.ok && d.newer) toast("发现新版本 v" + d.latest + "（当前 v" + d.current + "），请看页面顶部提示", "success");
+    else if (d && d.ok) toast("已是最新版本 v" + d.current, "success");
+    else toast((d && d.error) || "检查更新失败，请稍后再试", "error");
+  }
+}
+
 async function init() {
   injectStaticIcons();
   bindEvents();
   await loadState();
+  checkUpdate(true);
 }
 
 init();
