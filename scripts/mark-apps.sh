@@ -149,6 +149,12 @@ load_relocated_sites(){
   [ -f "$SCONF" ] || return 0
   for k in SUMMON_SITES AUTOSHIFT_SITES LIVECAM_GUI_SITES LIVECAM_SRV_SITES THEATER_SITES HORN_SITES FSDCONTROL_SITES; do
     v=$(sed -n "s/^${k}=//p" "$SCONF" | head -1)
+    # sites.conf 里是 KEY="$CG ..." 形式：先剥外层引号，再把 $CG/$CV/$CU/$CS 占位符展开成真实路径
+    v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
+    [ -n "$v" ] || continue
+    v=$(printf '%s' "$v" | sed -e "s|\\\$CG|$CG|g" -e "s|\\\$CV|$CV|g" -e "s|\\\$CU|$CU|g" -e "s|\\\$CS|$CS|g")
+    # sites.conf 是单行空格分隔的多组，sites_state/apply_sites 按“一行一组”读取，这里统一重排成每行 5 列
+    v=$(printf '%s\n' "$v" | awk '{for(i=1;i<=NF;i++)t[++n]=$i} END{for(i=1;i+4<=n;i+=5)printf "%s %s %s %s %s\n",t[i],t[i+1],t[i+2],t[i+3],t[i+4]}')
     [ -n "$v" ] && eval "$k=\"\$v\""
   done
 }
@@ -394,22 +400,22 @@ feature_on(){
   id="$1"
   case "$id" in
     autoshift)   echo ">> 安装自动换挡仓库补丁（drive-modes-tlssc：GUI/VAPI 共 4 处）并开启"
-                 o=$(apply_sites "$AUTOSHIFT_SITES" on) || return 1; echo "$o"
+                 o=$(apply_sites "$AUTOSHIFT_SITES" on) || { echo "$o"; return 1; }; echo "$o"
                  ensure_patch_mounts || return 1
                  sdv GUI_autoshiftDR true; sdv VAPI_smartShiftStatus Enabled
                  mkdir -p "$FSTATE"; rm -f "$FSTATE/autoshift.off"
                  restart_ui_if_changed "$o" ;;
     fsdcontrol)  echo ">> 安装 FSD 控制权补丁（GUI 12 处 + VAPI 16 处，逐点刷入）"
-                 o=$(apply_sites "$FSDCONTROL_SITES" on) || return 1; echo "$o"
+                 o=$(apply_sites "$FSDCONTROL_SITES" on) || { echo "$o"; return 1; }; echo "$o"
                  ensure_patch_mounts || return 1
                  setall GUI_fsdControlEnabled true
                  restart_ui_if_changed "$o" ;;
     summon)      echo ">> 安装智能召唤仓库补丁（smart-summon-utils：距离固定 1000m + 配置变化不重启）"
-                 o=$(apply_sites "$SUMMON_SITES" on) || return 1; echo "$o"
+                 o=$(apply_sites "$SUMMON_SITES" on) || { echo "$o"; return 1; }; echo "$o"
                  ensure_patch_mounts || return 1
                  restart_ui_if_changed "$o" ;;
     theater)    echo ">> 安装行车观影 / 剧场补丁（12 处，逐点刷入，不影响其他补丁）"
-                 o=$(apply_sites "$THEATER_SITES" on) || return 1; echo "$o"
+                 o=$(apply_sites "$THEATER_SITES" on) || { echo "$o"; return 1; }; echo "$o"
                  ensure_patch_mounts || return 1
                  restart_ui_if_changed "$o" ;;
     horn)        echo ">> 安装行车喇叭 / 自定义喇叭音效补丁（5 处，INFOZ 2026.26.200.11 重定位，持久生效）"
@@ -417,7 +423,7 @@ feature_on(){
                    echo "   先补齐外放扬声器基础门控（剧场 12 处）"
                    apply_sites "$THEATER_SITES" on || return 1
                  fi
-                 o=$(apply_sites "$HORN_SITES" on) || return 1; echo "$o"
+                 o=$(apply_sites "$HORN_SITES" on) || { echo "$o"; return 1; }; echo "$o"
                  ensure_patch_mounts || return 1
                  restart_ui_if_changed "$o" ;;
     livecam-car) echo ">> 车侧实时摄像头 mod：刷入 GUI/服务端 8 处补丁 + 去工厂门控 + 远程录像标志"
@@ -509,22 +515,22 @@ feature_off(){
   id="$1"
   case "$id" in
     autoshift)   echo ">> 回退自动换挡仓库补丁（4 处）+ 关闭数据值"
-                 o=$(apply_sites "$AUTOSHIFT_SITES" off) || return 1; echo "$o"
+                 o=$(apply_sites "$AUTOSHIFT_SITES" off) || { echo "$o"; return 1; }; echo "$o"
                  sdv GUI_autoshiftDR false; sdv VAPI_smartShiftStatus Disabled
                  mkdir -p "$FSTATE"; touch "$FSTATE/autoshift.off"
                  restart_ui_if_changed "$o" ;;
     fsdcontrol)  echo ">> 回退 FSD 控制权补丁（28 处，仅恢复本功能原厂字节）"
-                 o=$(apply_sites "$FSDCONTROL_SITES" off) || return 1; echo "$o"
+                 o=$(apply_sites "$FSDCONTROL_SITES" off) || { echo "$o"; return 1; }; echo "$o"
                  setall GUI_fsdControlEnabled false
                  restart_ui_if_changed "$o" ;;
     summon)      echo ">> 回退智能召唤仓库补丁（3 处，恢复原厂）"
-                 o=$(apply_sites "$SUMMON_SITES" off) || return 1; echo "$o"
+                 o=$(apply_sites "$SUMMON_SITES" off) || { echo "$o"; return 1; }; echo "$o"
                  restart_ui_if_changed "$o" ;;
     theater)    echo ">> 回退行车观影 / 剧场补丁（12 处，仅恢复本功能原厂字节）"
-                 o=$(apply_sites "$THEATER_SITES" off) || return 1; echo "$o"
+                 o=$(apply_sites "$THEATER_SITES" off) || { echo "$o"; return 1; }; echo "$o"
                  restart_ui_if_changed "$o" ;;
     horn)        echo ">> 回退行车喇叭 / 自定义喇叭音效补丁（5 处，恢复原厂字节，不动其他补丁）"
-                 o=$(apply_sites "$HORN_SITES" off) || return 1; echo "$o"
+                 o=$(apply_sites "$HORN_SITES" off) || { echo "$o"; return 1; }; echo "$o"
                  restart_ui_if_changed "$o" ;;
     livecam-car) echo ">> 回退车侧实时摄像头 8 处补丁 + 关闭动态值整组 + 恢复工厂门控"
                  apply_sites "$LIVECAM_GUI_SITES" off || return 1
