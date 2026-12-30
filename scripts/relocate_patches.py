@@ -76,6 +76,8 @@ def main() -> int:
     ap.add_argument("--bins", required=True, help="目标车机原厂 ELF 所在目录")
     ap.add_argument("--conf", default=str(DEFAULT_CONF), help="基线 sites.conf")
     ap.add_argument("--out", required=True, help="输出 sites.conf")
+    ap.add_argument("--tolerant", action="store_true",
+                    help="某个功能在当前固件找不到唯一字节时跳过该功能，其余继续生成")
     args = ap.parse_args()
 
     bindir = Path(args.bins)
@@ -92,30 +94,40 @@ def main() -> int:
         "# 每行五列：目标副本文件 文件偏移 长度 原厂十六进制 补丁十六进制",
     ]
     total = 0
+    skipped: list[str] = []
     for key in KEYS:
         sites = conf.get(key, [])
         new_tokens = []
-        for f, off, ln, orig_hex, patched_hex in sites:
-            var = f if f in VAR_FILES else None
-            fname = VAR_FILES.get(var, Path(f).name)
-            blob = blobs.get(var) or blobs.get(fname)
-            if blob is None:
-                raise RuntimeError(f"缺少目标原厂文件 {fname}（放到 {bindir} 下）")
-            orig = bytes.fromhex(orig_hex)
-            if len(orig) != ln:
-                raise RuntimeError(f"{key} @ {f}:{off} 长度声明与字节不符")
-            if bytes.fromhex(patched_hex)[:ln] == orig:
-                raise RuntimeError(f"{key} @ {f}:{off} 补丁字节与原厂字节相同，配置有误")
-            new_off = resolve(blob, off, orig, f"{key} @ {f}")
-            new_tokens += [f, str(new_off), str(ln), orig_hex, patched_hex]
-            total += 1
-            if new_off != off:
-                print(f"  {key:20} {fname}:{off} -> {new_off}")
+        try:
+            for f, off, ln, orig_hex, patched_hex in sites:
+                var = f if f in VAR_FILES else None
+                fname = VAR_FILES.get(var, Path(f).name)
+                blob = blobs.get(var) or blobs.get(fname)
+                if blob is None:
+                    raise RuntimeError(f"缺少目标原厂文件 {fname}（放到 {bindir} 下）")
+                orig = bytes.fromhex(orig_hex)
+                if len(orig) != ln:
+                    raise RuntimeError(f"{key} @ {f}:{off} 长度声明与字节不符")
+                if bytes.fromhex(patched_hex)[:ln] == orig:
+                    raise RuntimeError(f"{key} @ {f}:{off} 补丁字节与原厂字节相同，配置有误")
+                new_off = resolve(blob, off, orig, f"{key} @ {f}")
+                new_tokens += [f, str(new_off), str(ln), orig_hex, patched_hex]
+                total += 1
+                if new_off != off:
+                    print(f"  {key:20} {fname}:{off} -> {new_off}")
+        except RuntimeError as exc:
+            if not args.tolerant:
+                raise
+            print(f"  [跳过] {key}: {exc}")
+            skipped.append(key)
+            new_tokens = []
         out_lines.append(f'{key}="{" ".join(new_tokens)}"')
 
     out = Path(args.out)
     out.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
     print(f"完成：{total} 处补丁点已按目标固件校验/重定位 -> {out}")
+    if skipped:
+        print("SKIPPED=" + ",".join(skipped))
     return 0
 
 
