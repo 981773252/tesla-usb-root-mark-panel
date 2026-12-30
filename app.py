@@ -37,7 +37,7 @@ except ModuleNotFoundError as exc:
     raise SystemExit(
         "启动失败：无法导入核心模块 " + str(exc.name)
         + "。请确认程序目录完整（应含 car_kit.py / helper.py / rootssh_kit.py / "
-        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.4.zip "
+        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.5.zip "
         "完整解压后运行 INSTALL-Windows.bat；若文件确实存在，请检查 Windows "
         "安全中心是否隔离了该文件或把程序目录加入白名单。"
     )
@@ -65,7 +65,7 @@ def build_state() -> dict:
         "ok": True,
         "app": {
             "name": "Tesla USB Root",
-            "version": "1.0.4",
+            "version": "1.0.5",
             "repo": "https://github.com/Kaiser-DMr/Tesla-CMD",
         },
         "platform": platform.system().lower(),
@@ -627,6 +627,12 @@ def api_rootssh_config_probe(body: dict):
     return 200, res
 
 
+def api_rootssh_firewall_allow(body: dict):
+    res = rsk.firewall_allow()
+    res["status"] = rootssh_state()
+    return (200 if res.get("ok") else 400), res
+
+
 def api_rootssh_car_kit_state(body: dict):
     res = rso.car_kit_state()
     return (200 if res.get("ok") else 400), res
@@ -991,6 +997,7 @@ ROUTES = {
     "/api/rootssh/config/restore-all": api_rootssh_config_restore_all,
     "/api/rootssh/config/export": api_rootssh_config_export,
     "/api/rootssh/config/probe": api_rootssh_config_probe,
+    "/api/rootssh/firewall/allow": api_rootssh_firewall_allow,
     "/api/rootssh/car-kit/deploy": api_rootssh_car_kit_deploy,
     "/api/rootssh/car-kit/relocate": api_rootssh_car_kit_relocate,
     "/api/rootssh/exec": api_rootssh_exec,
