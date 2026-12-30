@@ -254,7 +254,8 @@ def inject_offline_deps(target: Path, plat: str) -> int:
             continue
         out = target / p.relative_to(src)
         out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(p, out)
+        with p.open("rb") as fsrc, out.open("wb") as fdst:
+            fdst.write(fsrc.read())
         count += 1
     return count
 
