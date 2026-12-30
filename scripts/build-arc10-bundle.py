@@ -49,6 +49,15 @@ for filename, link, car in PACKAGES:
         # 车机原厂包哈希：消除「未测试」误报；needs 指向其它车机版本脚本，离线包自带资源不需要
         m["requires"]["base_sha256"] = [FACTORY_SHA]
         m["needs"] = []
+        # 每个车型只保留 3 张旋转预览图（0°/120°/240°），不保留多角度连拍和 shot 图，
+        # 显著减小车机存储与加载占用；清单里同步裁掉，App 才不会认为「图片缺失」
+        spin_all = m["preview"]["spin"]
+        if len(spin_all) > 3:
+            step = len(spin_all) / 3.0
+            keep = [spin_all[int(i * step)] for i in range(3)]
+        else:
+            keep = spin_all
+        m["preview"] = {"spin": keep, "shots": []}
         short = m["root"].split("/")[1]
         res_prefix = m["root"].rstrip("/") + "/"
         pic_prefix = m["pictures"].rstrip("/") + "/"
