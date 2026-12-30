@@ -1087,6 +1087,7 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
           <span class="tag" id="rsAppsStatus">空闲</span>
         </div>
         <div class="rs-info" style="margin:0 0 12px">图文步骤：<b>① 先「刷新全部状态」</b> → <b>② 在下方图标卡或图文模块卡点「安装 / 删除」</b> → <b>③ 车机 UI 自动重启约 10 秒</b>，图标不显示点「一键刷新图标」。<button type="button" class="btn ghost xs" data-action="ai-goto-guide" style="margin-left:8px">看完整图文 →</button></div>
+        <div id="rsKitBanner" class="rs-info" style="margin:0 0 12px;display:none;align-items:center;gap:6px;flex-wrap:wrap"></div>
         <div class="rs-actions">
           <button type="button" class="btn primary sm" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-apps.sh status">刷新全部状态</button>
           <button type="button" class="btn ghost sm" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-apps.sh installed">读取安装状态</button>
@@ -1588,7 +1589,7 @@ const S = {
       jobId: null, output: "", display: "", running: false, state: "idle", rc: null,
       history: [], hpos: 0, timer: null, lastError: "",
     },
-    apps: { jobId: null, display: "", head: "", running: false, state: "idle", timer: null, icons: {}, fails: 0, startedAt: 0 },
+    apps: { jobId: null, display: "", head: "", running: false, state: "idle", timer: null, icons: {}, fails: 0, startedAt: 0, kit: { state: null, loading: false, deploying: false } },
     files: {
       path: "/home/tesla", entries: [], selected: "", opened: null, original: "", content: "",
       dirty: false, status: "", loading: false, info: "", backup: "",
@@ -3153,6 +3154,7 @@ function rsSetSub(sub) {
   if (sub === "files" && !S.rs.files.entries.length && !S.rs.files.loading) rsLoadDir(S.rs.files.path);
   if (sub === "cmd") { const inp = $("#rsCmdInput"); if (inp) inp.focus(); }
   if (sub === "models" && rsTunnelUp() && !S.rs.apps.running) rsAppsRun("sh /home/tesla/mark-models.sh status");
+  if (sub === "apps") rsKitCheck();
 }
 
 /* ---------- ① 通道动作 ---------- */
@@ -4185,6 +4187,7 @@ function rsAppsParseStatus(text) {
 
 function rsAppsRender() {
   const a = S.rs.apps;
+  rsKitRender();
   rsAppsRenderGrid();
   $$(".rs-apps-out").forEach((out) => {
     out.textContent = a.display || "点上方「刷新全部状态」读取车机当前状态，或直接点任意开关执行。";
@@ -4199,6 +4202,100 @@ function rsAppsRender() {
   $$('[data-action="rs-app-install"], [data-action="rs-app-remove"]').forEach((b) => {
     b.disabled = a.running || !rsTunnelUp() || !!(S.rs.cfg && S.rs.cfg.offline);
   });
+}
+
+function rsKitRender() {
+  const k = S.rs.apps.kit || {};
+  const box = $("#rsKitBanner");
+  if (!box) return;
+  if (!rsTunnelUp()) { box.style.display = "none"; return; }
+  box.style.display = "flex";
+  const st = k.state;
+  let html = "";
+  if (k.loading) {
+    html = '<span class="muted">正在检查车机端补丁包与应用商店状态…</span>';
+  } else if (k.deploying) {
+    html = '<span style="color:#f7c65a;font-weight:600">正在部署车机端补丁包 / 安装应用商店，请稍候（首次约 20~60 秒）…</span>';
+  } else if (st && st.ok) {
+    if (st.ready) {
+      html = '<span style="color:#59e39b;font-weight:600">✓ 车机端已就绪</span><span class="muted">补丁包 ' + rsH(st.kit_version || "") + ' · PlaidBox 已安装 · 固件 ' + rsH(st.firmware || "未知") + '</span>';
+    } else {
+      html = '<span style="color:#f7c65a;font-weight:600">⚠ 车机端尚未就绪，应用 / 功能暂时无法安装</span><span class="muted">缺少：' + rsH((st.missing || []).join("、")) + '</span>';
+    }
+  } else if (st && st.error) {
+    html = '<span style="color:#ff7b7b">车机端检查失败：' + rsH(st.error) + '</span>';
+  }
+  if (!k.deploying) {
+    html += '<button type="button" class="btn primary xs" data-action="rs-kit-deploy" style="margin-left:8px">' + (st && st.ready ? "重新部署 / 修复车机端" : "一键部署 / 修复车机端") + '</button>';
+    html += '<button type="button" class="btn ghost xs" data-action="rs-kit-relocate" style="margin-left:6px">适配当前固件（OTA 后点此）</button>';
+    html += '<button type="button" class="btn ghost xs" data-action="rs-kit-check" style="margin-left:6px">重新检查</button>';
+  }
+  box.innerHTML = html;
+}
+
+async function rsKitCheck() {
+  const k = S.rs.apps.kit || (S.rs.apps.kit = { state: null, loading: false, deploying: false });
+  if (!rsTunnelUp()) { k.state = null; k.loading = false; rsKitRender(); return; }
+  if (k.loading || k.deploying) return;
+  k.loading = true; rsKitRender();
+  let res = null;
+  try { res = await rsApi("/api/rootssh/car-kit/state", {}); }
+  catch (e) { res = { ok: false, error: "请求失败：" + e }; }
+  k.loading = false;
+  k.state = res || { ok: false, error: "无响应" };
+  rsKitRender();
+}
+
+async function rsKitDeploy() {
+  const k = S.rs.apps.kit || (S.rs.apps.kit = { state: null, loading: false, deploying: false });
+  if (!rsTunnelUp()) { toast("隧道未连通：先完成 ① 的 SSH 通道", "error"); return; }
+  if (k.deploying) return;
+  const a = S.rs.apps;
+  if (a.running) { toast("有命令正在执行，稍后再试", "warn"); return; }
+  k.deploying = true; rsKitRender();
+  a.head = "$ 一键部署 / 修复车机端（补丁包 + PlaidBox）\n";
+  a.display = a.head + "正在部署，请稍候（首次约 20~60 秒）…\n";
+  a.state = "running"; a.running = true; a.jobId = null;
+  rsAppsRender();
+  let res = null;
+  try { res = await rsApi("/api/rootssh/car-kit/deploy", { force: false }); }
+  catch (e) { res = { ok: false, error: "请求失败：" + e }; }
+  k.deploying = false;
+  a.running = false; a.state = (res && res.ok) ? "done" : "error";
+  let out = a.head;
+  if (res && res.logs && res.logs.length) out += res.logs.join("\n") + "\n";
+  if (!res || !res.ok) out += "[错误] " + ((res && (res.error || res.message)) || "部署失败") + "\n";
+  a.display = out;
+  if (res && res.state) k.state = res.state;
+  rsKitRender(); rsAppsRender();
+  toast((res && res.ok) ? "车机端已就绪，可以安装应用了" : ((res && (res.error || res.message)) || "部署未完成"), (res && res.ok) ? "success" : "warn");
+  if (res && res.ok) rsAppsRun("sh /home/tesla/mark-apps.sh status");
+}
+
+async function rsKitRelocate() {
+  const k = S.rs.apps.kit || (S.rs.apps.kit = { state: null, loading: false, deploying: false });
+  if (!rsTunnelUp()) { toast("隧道未连通：先完成 ① 的 SSH 通道", "error"); return; }
+  if (k.deploying) return;
+  const a = S.rs.apps;
+  if (a.running) { toast("有命令正在执行，稍后再试", "warn"); return; }
+  k.deploying = true; rsKitRender();
+  a.head = "$ 按当前车机固件重定位补丁偏移\n";
+  a.display = a.head + "正在拉取原厂库并重定位（约 1~2 分钟）…\n";
+  a.state = "running"; a.running = true; a.jobId = null;
+  rsAppsRender();
+  let res = null;
+  try { res = await rsApi("/api/rootssh/car-kit/relocate", { force: false }); }
+  catch (e) { res = { ok: false, error: "请求失败：" + e }; }
+  k.deploying = false;
+  a.running = false; a.state = (res && res.ok) ? "done" : "error";
+  let out = a.head;
+  if (res && res.logs && res.logs.length) out += res.logs.join("\n") + "\n";
+  if (res && res.message) out += ">> " + res.message + "\n";
+  if (!res || !res.ok) out += "[错误] " + ((res && (res.error || res.message)) || "适配失败") + "\n";
+  a.display = out;
+  rsKitRender(); rsAppsRender();
+  toast((res && res.ok) ? ((res && res.message) || "固件适配完成") : ((res && (res.error || res.message)) || "固件适配失败"), (res && res.ok) ? "success" : "warn");
+  if (res && res.ok) rsKitCheck();
 }
 
 async function rsAppsPoll() {
@@ -4233,6 +4330,7 @@ async function rsAppsPoll() {
     a.running = false; a.state = job.state; a.jobId = null;
     if (a.timer) { clearInterval(a.timer); a.timer = null; }
     rsAppsParseIcons(a.display);
+    if ((a.head || "").indexOf("mark-apps.sh") >= 0) rsKitCheck();
   }
   rsAppsRender();
 }
@@ -4953,6 +5051,9 @@ function rsHandleAction(action, el) {
       return true;
     }
     case "rs-models-angle": S.rs.modelsAngle = Number(el.dataset.angle || 0); rsRenderModels(); return true;
+    case "rs-kit-deploy": rsKitDeploy(); return true;
+    case "rs-kit-check": rsKitCheck(); return true;
+    case "rs-kit-relocate": rsKitRelocate(); return true;
     case "rs-apps-run": rsAppsRun(el.dataset.cmd || ""); return true;
     case "rs-carplay-fix": rsCarplayFix(); return true;
     case "rs-app-install": rsAppsRun(el.dataset.cmd || ""); return true;
@@ -5395,7 +5496,7 @@ function mockState() {
   }];
   return {
     ok: true,
-    app: { name: "Tesla USB Root", version: "1.0.3", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
+    app: { name: "Tesla USB Root", version: "1.0.4", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
     platform: "darwin", platform_label: "macOS · 演示数据", running_as_root: false,
     elevation: { can_write: true, method: "demo", label: "演示模式 · 模拟管理员授权" },
     fixed_in: "2026.38.5.13", tested_in: "2026.26.6.5 / 2026.26.200.11 / 2026.26.300.12",
