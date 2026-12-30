@@ -14,18 +14,18 @@ python3 app.py --view rootssh
 
 沿用与 Tesla-CMD 相同的 `udev REMOVE_CMD` 触发链，但全部在界面里点按钮完成：
 
-1. 电脑选一张**与车机同一 Wi-Fi 网段**的网卡（界面显示 IP 与 MAC，默认路由所在私网网卡会标为「首选」）。
+1. 电脑保持与车机处于**同一可互通网络**（家用 Wi-Fi、手机热点、Windows 移动热点、车机热点均可；无需手工挑网卡或填 IP，电脑 MAC 会作为发现线索写进触发命令）。
 2. 选一块**专用 U 盘**（与「U 盘 Root 写入」共用同一套预检与备份：512 B 扇区、MBR、尾部未分配、外置 USB；只写整盘 `N-2` 扇区，不动盘内文件）。
 3. 点「**一键制作 U 盘并启动 SSH**」：
-   - 生成 `fixip.sh`（内含本工具新生成的 `id_tesla` 公钥、`id_rev` 私钥、电脑 IP/MAC、端口）；
-   - 启动本机 HTTP 服务 `所选网卡 IP:8000`（只对带 `?t=<随机 token>` 的请求分发 `/fixip.sh`）；
+   - 生成 `fixip.sh`（内含本工具新生成的 `id_tesla` 公钥、`id_rev` 私钥、电脑 MAC、端口与兜底 IP）；
+   - 启动本机 HTTP 服务 `0.0.0.0:8000`（全网卡监听，只对带 `?t=<随机 token>` 的请求分发 `/fixip.sh`；`/healthz` 供车机探测存活）；
    - 启动本机反向 SSH 服务 `0.0.0.0:2222`（`asyncssh`，只接受 `rev` 用户 + `id_rev` 公钥，只允许转发 `127.0.0.1:2200/2201`）；
    - 通过现有写入通道把触发命令写入 U 盘 `N-2` 扇区（自动备份原扇区、弹管理员授权、逐字节回读校验）。
-4. 把 U 盘插到车机 USB 口，等 3~5 秒再拔出：车机以 UID 0 执行的触发命令为
+4. 把 U 盘插到车机 USB 口，等 3~10 秒再拔出（首次自动发现最多约 30 秒）：车机以 UID 0 执行的触发命令**不写死电脑 IP**，自动按「ARP 表匹配电脑 MAC → 默认网关 → 常见热点网关 `172.20.10.1` / `192.168.137.1` / `192.168.43.1` → 自身 /24 子网 8 并发探测」找到电脑并拉取 `fixip.sh`：
    ```sh
-   /bin/sh -c 'for H in <电脑IP>; do curl -fsS -m 3 -o /home/tesla/fixip.sh http://$H:8000/fixip.sh?t=<随机 token> && break; done; chmod 755 /home/tesla/fixip.sh && sh /home/tesla/fixip.sh'
+   /bin/sh -c 'T=<随机 token>;M=<电脑MAC>;F=/home/tesla/fixip.sh;C(){ curl -fsS -m 1 -o $F "http://$1:8000/fixip.sh?t=$T";};for H in $(ip neigh|awk "/$M/{print $1}") $(ip route|awk "/default/{print $3}") 172.20.10.1 192.168.137.1 192.168.43.1;do C $H&&break;done;[ -s $F ]||{ N=$(ip -4 addr|awk -F"[./ ]" "/inet /{print \$4\".\"\$5\".\"\$6;exit}");for i in $(seq 254);do (C $N.$i)&[ $((i%8))=0 ]&&wait;done;wait;};[ -s $F ]&&sh $F'
    ```
-   （约 200 字节，远低于 474 字节上限。）
+   （约 448 字节，低于 474 字节上限。）
 5. `fixip.sh` 在车机上：
    - 写入 `authorized_keys`（`id_tesla` 公钥）与 `/home/tesla/.ssh/id_rev`；
    - 启动只监听 `127.0.0.1:2222` 的独立 `sshd`（`PasswordAuthentication no`，仅公钥）；
@@ -87,7 +87,7 @@ python3 app.py --view rootssh
 ## 已知限制与注意
 
 - **未在真车 / 真实特斯拉固件上验证**。当前验证是在 Debian 容器里模拟车机（`sshd` + 假 `ldvs`/`sdv`）跑通整条链路；真车首次使用请驻车、逐项确认，先做只读操作（状态、配置读取）再尝试写入。
-- 车机与电脑必须在**同一可互通 Wi-Fi / 局域网**（没有 AP 隔离）。换 Wi-Fi 或电脑 IP 变化后需要重新「一键制作」U 盘；公共 Wi-Fi 或不可信网络不要使用（HTTP 分发与隧道均为明文/局域网直连，建议只在可信家庭网络使用）。
+- 车机与电脑必须在**同一可互通 Wi-Fi / 局域网**（没有 AP 隔离）。触发命令与 `revwatch.sh` 均自动发现电脑，换 Wi-Fi、换网段、电脑 IP 变化都不需要重做 U 盘；换电脑时因为密钥与 token 随电脑变化，需在新电脑上重新「一键制作」U 盘。公共 Wi-Fi 或不可信网络不要使用（HTTP 分发与隧道均为局域网直连，建议只在可信家庭网络使用）。
 - 触发依赖固件仍存在 `REMOVE_CMD` 路径（`2026.38.5.13` 起已修复，见主 README）；车机重启后 `/tmp` 下的 `sshd`/`revwatch` 需重新插拔 U 盘触发，`revwatch.sh` 本身不会开机自启。
 - `ldvs` / `sdv` 是车机原有工具，部分派生配置重启后可能被车机自动恢复；改动前请记录初读值，改完可用「一键还原初读值」恢复。
 - 命令与文件管理均为 **root 权限**，不要改与行车安全相关的配置，不要在行驶中使用；不要用于解除行车限制、里程 / 订阅等违规用途。
@@ -100,7 +100,7 @@ python3 app.py --view rootssh
 | --- | --- |
 | 服务状态显示「缺少 asyncssh」 | 点「安装 asyncssh」（需要联网，装到 `rootssh_runtime/pydeps`，不修改系统 Python）；或手动执行界面提示的 pip 命令后重启本工具 |
 | 一键制作提示「写入 U 盘失败」 | 看界面报错：授权被取消、U 盘未通过预检、U 盘有未恢复写入记录（先点「恢复 U 盘原扇区」）、或磁盘被占用 |
-| 隧道一直未连通 | ① 确认车机与电脑同网段、可互访：用界面触发命令里的 URL（带 `?t=` 随机 token）应能下载；② 确认电脑防火墙允许 8000 / 2222 入站；③ 查看车机上 `/home/tesla/revwatch.log`（可通过 ④ 文件管理或重新获取 shell 查看）；④ 确认手机热点 / 路由器未开启 AP 隔离；⑤ 换 Wi-Fi 后需重新制作 U 盘 |
+| 隧道一直未连通 | ① 确认车机与电脑同网段、可互访：用界面触发命令里的 URL（带 `?t=` 随机 token）应能下载；② 确认电脑防火墙允许 8000 / 2222 入站；③ 查看车机 `/tmp/rev_res.txt`（触发是否执行、`sshd2222=`）与 `/home/tesla/revwatch.log`（看 `try <IP>` 后是 `Connection refused` / `Permission denied` / 超时）；④ 确认手机热点 / 路由器未开启 AP 隔离；⑤ 换过电脑请用新电脑重新制作 U 盘（密钥与 token 随电脑变化） |
 | 车机重启后隧道断开 | 重新插拔专用 U 盘触发一次（`/tmp` 下的 sshd 与 revwatch 随重启消失） |
 | 「进入 Root SSH」打不开终端 | 本机需有 `ssh` 客户端；也可以复制界面右侧的 SSH 命令手动执行 |
 | 配置列表为空 / 显示的是默认值 | 说明隧道未连通或车机无 `ldvs`，此时处于离线只读状态，不能写入；连上后点「重新读取」 |
