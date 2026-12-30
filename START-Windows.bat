@@ -6,7 +6,9 @@ title Tesla Mark Panel - 本地控制台
 
 rem 清除外部 Python 环境变量，避免嵌入式 Python 启动失败
 set "PYTHONHOME="
-set "PYTHONPATH="
+set "PYTHONSAFEPATH="
+set "PYTHONNOUSERSITE="
+set "PYTHONPATH=%CD%"
 set "PYTHONUTF8=1"
 set "PYTHONDONTWRITEBYTECODE=1"
 set "LOG=%TEMP%\TeslaMarkPanel-launch.log"
@@ -74,6 +76,19 @@ if not defined PY (
 )
 
 :havepy
+echo 正在检查核心模块导入…
+"%PY%" -c "import sys,os; sys.path.insert(0,os.getcwd()); import car_kit,helper,rootssh_kit,rootssh_ops,usb_core" >>"%LOG%" 2>&1
+if errorlevel 1 (
+  echo ------------------------------------------------------------
+  echo [错误] 核心模块导入失败，诊断信息：
+  "%PY%" -c "import sys,os; print('CWD=',os.getcwd()); print('sys.path=',sys.path); print('car_kit.py exists=',os.path.isfile('car_kit.py'),'size=',os.path.getsize('car_kit.py') if os.path.isfile('car_kit.py') else -1)"
+  echo 若上面显示 car_kit.py 存在却仍导入失败，多半是 Windows 安全中心
+  echo 或杀毒软件实时拦截，请把此目录加入白名单/排除项后重试：
+  echo %CD%
+  echo ------------------------------------------------------------
+  pause
+  exit /b 1
+)
 echo 正在启动面板并自动打开浏览器（仅监听 127.0.0.1）…
 echo ------------------------------------------------------------
 echo 使用 Python: %PY%
