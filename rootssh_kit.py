@@ -454,34 +454,69 @@ def normalize_ips(ips) -> list[str]:
     return out
 
 
+def _trigger_ips(ips) -> list[str]:
+    """触发命令里预置的候选电脑 IP：所选网卡优先，再补本机其它私网网卡 IP。"""
+    out: list[str] = []
+    try:
+        out.extend(normalize_ips(ips))
+    except KitError:
+        pass
+    try:
+        for nic in list_nics():
+            ip = str(nic.get("ip") or "")
+            if ip and nic.get("private") and ip not in out:
+                out.append(ip)
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _build_trigger(token: str, mac: str, ip_list, port: int) -> str:
+    iplist = " ".join(ip_list)
+    return (
+        "/bin/sh -c 'F=/home/tesla/fixip.sh;P=$F.n;rm -f $F $P*;"
+        f'(T={token};M={mac};I="{iplist}";'
+        f'C(){{ curl -fs -m2 -o $P$1 "http://$1:{port}/fixip.sh?t=$T"&&mv $P$1 $F;}};'
+        'G=$(ip ro|awk "/def/{print \\$3;exit}");'
+        'for H in $(ip n|awk "/$M/{print\\$1}") $G $I;do C $H&&break;done;'
+        '[ -s $F ]||{ S=${G%.*};for i in $(seq 254 -1 1);do (C $S.$i)&[ $((i%32)) = 0 ]&&wait;done;wait;};'
+        "[ -s $F ]&&sh $F)>/dev/null 2>&1&'"
+    )
+
+
 def trigger_command(ips, mac: str = "") -> str:
     """生成写到 U 盘 N-2 扇区的 REMOVE_CMD 命令（≤474 字节，由 core.validate_command 复核）。
 
-    三个关键点：
+    四个关键点：
     1. 同步先删除车机上残留的旧 /home/tesla/fixip.sh（原作者/旧电脑/旧 U 盘留下的文件，
        内含旧密钥与旧 token），随后立即返回，不占用车机 udev 事件处理；绝不会因为
        下载失败而误执行老文件。
-    2. 自动发现放到后台执行：按「ARP 表匹配电脑 MAC → 默认网关 → 自身 /24 子网
-       32 并发、倒序（254→1）优先扫高位地址」找到运行 HTTP:8000 的电脑，拉到
-       fixip.sh 后原子 mv 覆盖再执行。每个并发写独立临时文件，避免相互覆盖。
-    3. 不把电脑 IP 写死在 U 盘里：各人网络不同（家用 Wi-Fi / 手机热点 / 车机热点 /
-       多网卡）都能自适配，换 Wi-Fi、换网段、换电脑、换 U 盘都不需要手动清理车机。
+    2. 自动发现放到后台执行：按「ARP 表匹配电脑 MAC → 默认网关 → U 盘里预置的电脑 IP
+       （所选网卡 + 本机其它私网网卡）→ 网关同网段 /24 32 并发、倒序（254→1）扫描」找到
+       运行 HTTP 的电脑，拉到 fixip.sh 后原子 mv 覆盖再执行。每个并发写独立临时文件，
+       避免相互覆盖。
+    3. 子网前缀取自默认网关（`S=${G%.*}`），不会再取到 lo 的 127.0.0 导致扫描落空。
+    4. 不把单个电脑 IP 写死：预置 IP 只是候选之一，换 Wi-Fi、换网段、换电脑、换 U 盘
+       都能靠网关 / 同网段扫描自适配；IP 较多时按 474 字节上限尽量多写。
     """
     token = fixip_token()
     safe_mac = (mac or "").lower()
     if not re.match(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", safe_mac):
         safe_mac = "no-mac"
-    cmd = (
-        "/bin/sh -c 'F=/home/tesla/fixip.sh;P=$F.n;rm -f $F $P*;"
-        f"(T={token};M={safe_mac};"
-        'C(){{ curl -fs -m1 -o $P$1 "http://$1:{port}/fixip.sh?t=$T"&&mv $P$1 $F;}};'
-        'for H in $(ip neigh|awk "/$M/{{print\\$1}}") $(ip ro|awk "/def/{{print\\$3}}");do C $H&&break;done;'
-        '[ -s $F ]||{{ N=$(ip -4 addr|awk "/inet /{{sub(/\\.[0-9]+\\/.*/,\\"\\",\\$2);print \\$2;exit}}");'
-        'for i in $(seq 254 -1 1);do (C $N.$i)&[ $((i%32))=0 ]&&wait;done;wait;}};'
-        "[ -s $F ]&&sh $F)>/dev/null 2>&1&'"
-    ).format(port=http_port())
+    port = http_port()
+    chosen: list[str] = []
+    cmd = _build_trigger(token, safe_mac, chosen, port)
     if len(cmd) > 474:
         raise KitError(f"触发命令长度 {len(cmd)} 字节，超过 474 字节上限")
+    for ip in _trigger_ips(ips):
+        trial = _build_trigger(token, safe_mac, chosen + [ip], port)
+        if len(trial) <= 474:
+            chosen.append(ip)
+            cmd = trial
+        elif not chosen:
+            raise KitError(f"触发命令长度 {len(trial)} 字节，超过 474 字节上限")
+        else:
+            break
     return cmd
 
 
@@ -764,7 +799,7 @@ def install_asyncssh(progress=None) -> dict:
         tail = "\n".join(lines[-8:]) if lines else "pip 返回非零且未找到模块"
         if any("No module named pip" in x for x in lines):
             tail = ("当前 Python 没有 pip（Windows 内嵌的官方嵌入式 Python 默认不带 pip），"
-                    "请重新下载最新版 Tesla-Mark-Panel-Windows-v1.0.4.zip（已内置 asyncssh 依赖），"
+                    "请重新下载最新版 Tesla-Mark-Panel-Windows-v1.0.5.zip（已内置 asyncssh 依赖），"
                     "或在终端执行 python -m ensurepip 后重试")
         return {"ok": False, "error": "安装 asyncssh 失败：" + tail, "logs": lines[-40:], "deps": info}
     return {"ok": True, "logs": lines[-30:], "deps": info, "message": "asyncssh 已安装，可启动反向 SSH 服务"}
@@ -826,6 +861,29 @@ def rev_start() -> dict:
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             try:
+                async def probe_tunnel(timeout: float = 5.0) -> bool:
+                    """经 2200 做一次真实 SSH 认证 + 执行，判断隧道是否真的可用。"""
+                    try:
+                        async with asyncssh.connect(
+                            TUNNEL_HOST, TUNNEL_PORT, username=SSH_USER,
+                            client_keys=[str(keys["tesla"])], known_hosts=None,
+                            login_timeout=timeout, connect_timeout=timeout,
+                        ) as conn:
+                            res = await conn.run("true", timeout=timeout)
+                            return res.exit_status == 0
+                    except Exception:  # noqa: BLE001
+                        return False
+
+                async def drop_if_stale(holder):
+                    """新连接到来时快速探活旧 holder：僵死就立刻释放，让车机马上接管。"""
+                    ok = await probe_tunnel(4.0)
+                    if not ok and info.get("holder") is holder:
+                        _rev_log("probe: 旧 holder 已僵死，立即释放给重连的车机")
+                        try:
+                            holder.close()
+                        except Exception:  # noqa: BLE001
+                            pass
+
                 class RevSSHServer(asyncssh.SSHServer):
                     def connection_made(self, conn):
                         try:
@@ -841,6 +899,7 @@ def rev_start() -> dict:
                     def connection_lost(self, exc):
                         if info.get("holder") is getattr(self, "_conn", None):
                             info["holder"] = None
+                            _tunnel_probe["at"] = 0.0
                             _rev_log("2200 holder released")
                         _rev_log(f"connection lost: {exc!r}")
 
@@ -865,13 +924,24 @@ def rev_start() -> dict:
                             holder = info.get("holder")
                             conn = getattr(self, "_conn", None)
                             if holder is not None and holder is not conn:
-                                # 车机端可能残留多个 revwatch 循环同时重连：若新连接一来就踢旧 holder，
-                                # 两个循环会互相抢 2200 形成每十几秒一次的断线风暴。
-                                # 改为：holder 仍在（TCP 未断）时直接拒绝重复转发；僵死 holder 交给
-                                # health_watch 真实 SSH 探活判死后释放，再由车机自然重连接管。
-                                _rev_log("server_requested: duplicate forward ignored (holder active)")
-                                return False
+                                closed = False
+                                try:
+                                    closed = holder.is_closed()
+                                except Exception:  # noqa: BLE001
+                                    closed = False
+                                if not closed:
+                                    # 新连接到来说明车机正在重连：拒绝重复转发，同时后台快速探活
+                                    # 旧 holder；若旧 holder 已僵死（车机断网/休眠残留），立刻释放，
+                                    # 车机下一轮重试（约 2~5 秒）即可接管 2200。
+                                    try:
+                                        loop.create_task(drop_if_stale(holder))
+                                    except Exception:  # noqa: BLE001
+                                        pass
+                                    _rev_log("server_requested: duplicate forward refused (probing holder)")
+                                    return False
+                                _rev_log("server_requested: replacing closed holder")
                             info["holder"] = conn
+                            _tunnel_probe["at"] = 0.0
                             _rev_log(f"server_requested {listen_host}:{listen_port} allowed=True (holder acquired)")
                         else:
                             _rev_log(f"server_requested {listen_host}:{listen_port} allowed=False")
@@ -880,12 +950,18 @@ def rev_start() -> dict:
                 async def main():
                     stop_event = asyncio.Event()
                     info["stop"] = stop_event
-                    server = await asyncssh.create_server(
-                        RevSSHServer, "0.0.0.0", rev_port(),
+                    common = dict(
                         server_host_keys=[str(keys["host_rev"])], reuse_address=True, encoding=None,
                         keepalive_interval=120, keepalive_count_max=30, tcp_keepalive=True,
-                        max_startups=None, max_sessions=None,
                     )
+                    try:
+                        # 新版 asyncssh（2.22+）才支持这两个参数；旧版直接传会 TypeError
+                        server = await asyncssh.create_server(
+                            RevSSHServer, "0.0.0.0", rev_port(),
+                            max_startups=None, max_sessions=None, **common,
+                        )
+                    except TypeError:
+                        server = await asyncssh.create_server(RevSSHServer, "0.0.0.0", rev_port(), **common)
                     info["server"] = server
                     info["loop"] = loop
                     _rev_log(f"listening on 0.0.0.0:{rev_port()}")
@@ -894,10 +970,9 @@ def rev_start() -> dict:
                     async def health_watch():
                         """真实 SSH 认证探活；连续两次失败即释放 holder，让车机新连接接管。"""
                         fails = 0
-                        ssh_bin = "/usr/bin/ssh" if Path("/usr/bin/ssh").exists() else "ssh"
                         while not stop_event.is_set():
                             try:
-                                await asyncio.sleep(10)
+                                await asyncio.sleep(5)
                             except asyncio.CancelledError:
                                 break
                             if stop_event.is_set():
@@ -906,32 +981,14 @@ def rev_start() -> dict:
                             if holder is None:
                                 fails = 0
                                 continue
-                            ok = False
-                            try:
-                                proc = await asyncio.create_subprocess_exec(
-                                    ssh_bin, "-i", str(keys["tesla"]), "-p", str(TUNNEL_PORT),
-                                    "-o", "StrictHostKeyChecking=no",
-                                    "-o", "UserKnownHostsFile=/dev/null",
-                                    "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-                                    "root@127.0.0.1", "true",
-                                    stdout=asyncio.subprocess.DEVNULL,
-                                    stderr=asyncio.subprocess.DEVNULL,
-                                )
-                                try:
-                                    await asyncio.wait_for(proc.wait(), 20)
-                                    ok = proc.returncode == 0
-                                except asyncio.TimeoutError:
-                                    try:
-                                        proc.kill()
-                                    except Exception:  # noqa: BLE001
-                                        pass
-                                    await proc.wait()
-                            except Exception:  # noqa: BLE001
-                                ok = False
+                            ok = await probe_tunnel(5.0)
                             fails = 0 if ok else fails + 1
-                            if fails >= 4 and info.get("holder") is holder:
+                            if fails >= 2 and info.get("holder") is holder:
                                 _rev_log("health: 2200 连续两次真实 SSH 探活失败，释放僵死 holder")
-                                holder.close()
+                                try:
+                                    holder.close()
+                                except Exception:  # noqa: BLE001
+                                    pass
                                 fails = 0
 
                     health_task = asyncio.create_task(health_watch())
@@ -1103,11 +1160,21 @@ def run_ssh(cmd: str, timeout: float = 25) -> dict:
     }
 
 
-def tunnel_up() -> bool:
-    if not tunnel_port_open():
-        return False
-    res = run_ssh("echo __OK__", timeout=6)
-    return res["rc"] == 0 and "__OK__" in res["stdout"]
+_tunnel_probe = {"at": 0.0, "val": False}
+
+
+def tunnel_up(ttl: float = 1.0) -> bool:
+    """隧道是否真的可用（经 2200 做一次 SSH 认证 + echo）；结果短缓存避免轮询打满。"""
+    now = time.monotonic()
+    if ttl and _tunnel_probe["at"] and now - _tunnel_probe["at"] < ttl:
+        return bool(_tunnel_probe["val"])
+    ok = False
+    if tunnel_port_open():
+        res = run_ssh("echo __OK__", timeout=5)
+        ok = res["rc"] == 0 and "__OK__" in res["stdout"]
+    _tunnel_probe["at"] = time.monotonic()
+    _tunnel_probe["val"] = ok
+    return ok
 
 
 def shq(value: str) -> str:
@@ -1229,6 +1296,58 @@ def inspect_device(device: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- #
+# Windows 防火墙（车机要访问电脑的 HTTP / 反向 SSH 端口，被防火墙拦截是「连不上」常见原因）
+# --------------------------------------------------------------------------- #
+def _firewall_rule_name() -> str:
+    return f"TeslaMarkPanel-TCP-{http_port()}-{rev_port()}"
+
+
+def firewall_status() -> dict:
+    if platform.system() != "Windows":
+        return {"supported": False, "ok": True, "platform": platform.system()}
+    rule = _firewall_rule_name()
+    try:
+        proc = subprocess.run(
+            ["netsh", "advfirewall", "firewall", "show", "rule", f"name={rule}"],
+            capture_output=True, text=True, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return {"supported": True, "ok": proc.returncode == 0, "rule": rule,
+                "ports": [http_port(), rev_port()]}
+    except Exception as exc:  # noqa: BLE001
+        return {"supported": True, "ok": False, "rule": rule, "error": str(exc)}
+
+
+def firewall_allow() -> dict:
+    """一键放行 Windows 防火墙的 TCP 8000/2222（所有网络配置），需管理员授权。"""
+    if platform.system() != "Windows":
+        return {"ok": True, "supported": False, "message": "当前系统无需设置 Windows 防火墙"}
+    st = firewall_status()
+    if st.get("ok"):
+        return {"ok": True, "already": True, "status": st, "message": "Windows 防火墙规则已存在"}
+    rule = _firewall_rule_name()
+    ports = f"{http_port()},{rev_port()}"
+    arg = (f"advfirewall firewall add rule name={rule} dir=in action=allow "
+           f"protocol=TCP localport={ports} profile=any")
+    ps = ("Start-Process -FilePath netsh -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '"
+          + arg + "'")
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+            capture_output=True, text=True, timeout=120,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"调用 PowerShell 失败：{exc}"}
+    st2 = firewall_status()
+    if st2.get("ok"):
+        return {"ok": True, "status": st2, "message": f"已放行 TCP {ports}（专用/公用网络均生效）"}
+    detail = ((proc.stderr or proc.stdout or "").strip())[:200]
+    return {"ok": False, "status": st2,
+            "error": "放行未生效（可能取消了管理员授权）" + (("：" + detail) if detail else "")}
+
+
+# --------------------------------------------------------------------------- #
 # 汇总状态 / 日志 / 清理
 # --------------------------------------------------------------------------- #
 def recent_logs(limit: int = 60) -> list[str]:
@@ -1262,8 +1381,12 @@ def status(include_nics: bool = True) -> dict:
         "nics_error": nics_error,
         "primary_ip": next((n["ip"] for n in nics if n.get("primary")), ""),
         "fixip": fixip_meta(),
-        "trigger": trigger_command([], (next((n for n in nics if n.get("primary")), nics[0] if nics else None) or {}).get("mac", "")),
+        "trigger": trigger_command(
+            [next((n["ip"] for n in nics if n.get("primary")), "")] if nics else [],
+            (next((n for n in nics if n.get("primary")), nics[0] if nics else None) or {}).get("mac", ""),
+        ),
         "ssh_command": ssh_command_display(),
+        "firewall": firewall_status(),
         "logs": recent_logs(),
         "data_dir": str(runtime_dir()),
         "keys_ready": keys_exist(),
