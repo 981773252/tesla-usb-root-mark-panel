@@ -880,7 +880,12 @@ case "${1:-status}" in
 
   appstore)
     case "${2:-status}" in
-      on)     echo ">> 启用应用商店"; bash "$CTL" enable --force ;;
+      on)     echo ">> 启用应用商店"; bash "$CTL" enable --force
+              if bash "$CTL" check-park >/dev/null 2>&1; then
+                bash "$CTL" reload-ui || true
+              else
+                echo "   （当前非 P 档，暂不刷新车机桌面；驻车后点「刷新 UI/图标」）"
+              fi ;;
       off)    echo ">> 关闭应用商店（恢复原厂挂载）"; bash "$CTL" disable ;;
       sync)   echo ">> 同步应用与图标"; bash "$CTL" sync ;;
       reload) echo ">> 刷新车机 UI（需 P 挡）"; bash "$CTL" reload-ui ;;
