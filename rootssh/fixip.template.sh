@@ -7,6 +7,9 @@ RES=/tmp/rev_res.txt
 log(){ echo "$@" >> "$RES"; }
 log "=== fixip setup $(date) ==="
 log "uid=$(id)"
+log "owner=__PC_MAC__ __PC_IPS__"
+# 清理上次触发命令下载到一半的临时文件，避免残留旧脚本
+rm -f /home/tesla/fixip.sh.n
 # udevd cgroup 默认仅 200MB：UDEV 触发的 ssh/revwatch 会全部计入，隧道 ssh 会被 OOM 杀掉
 M=/sys/fs/cgroup/memory/udevd
 [ -d "$M" ] && { echo 4294967296 > "$M/memory.memsw.limit_in_bytes" 2>/dev/null; echo 2147483648 > "$M/memory.limit_in_bytes" 2>/dev/null; }
@@ -114,7 +117,7 @@ while true; do
   SCAN=$(( $(cat /tmp/revwatch.scan 2>/dev/null || echo 0) + 1 ))
   echo "$SCAN" > /tmp/revwatch.scan
   if [ $((SCAN % 5)) = 0 ]; then
-    SUB=$(ip -4 addr 2>/dev/null | awk -F'[./ ]' '/inet /{print $4"."$5"."$6;exit}')
+    SUB=$(ip -4 addr 2>/dev/null | awk '/inet /{split($2,a,".");print a[1]"."a[2]"."a[3];exit}')
     if [ -n "$SUB" ]; then
       for i in $(seq 254); do
         (curl -fsS -m 1 "http://$SUB.$i:8000/healthz" >/dev/null 2>&1 && echo "$SUB.$i" >> /tmp/revwatch.found) &
