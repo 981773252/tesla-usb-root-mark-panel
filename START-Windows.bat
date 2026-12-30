@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>nul
 cd /d "%~dp0"
 title Tesla Mark Panel - 本地控制台
@@ -22,8 +22,19 @@ if not exist "app.py" (
   pause
   exit /b 1
 )
-if not exist "ui\index.html" (
-  echo [错误] 缺少 ui\index.html，请把整个程序完整解压后再运行本文件。
+
+rem 核心模块完整性检查：缺少任一文件会导致 ModuleNotFoundError
+set "MISSING="
+for %%F in (app.py car_kit.py helper.py rootssh_kit.py rootssh_ops.py usb_core.py ui\index.html) do (
+  if not exist "%%F" set "MISSING=!MISSING! %%F"
+)
+if defined MISSING (
+  echo ------------------------------------------------------------
+  echo [错误] 安装不完整，缺少核心文件：!MISSING!
+  echo 常见原因：下载的是 GitHub 的 Source code 源码包，或解压时中断。
+  echo 请重新下载 Tesla-Mark-Panel-Windows-v1.0.3.zip（约 12.2 MB，133 个文件），
+  echo 完整解压后在 Tesla-Mark-Panel 目录双击 INSTALL-Windows.bat 覆盖安装。
+  echo ------------------------------------------------------------
   pause
   exit /b 1
 )
