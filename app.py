@@ -25,10 +25,22 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from urllib.request import urlopen
 
-import car_kit as kit
-import rootssh_kit as rsk
-import rootssh_ops as rso
-import usb_core as core
+# 嵌入式 Python / 安全路径模式下确保脚本目录优先进入导入路径
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+try:
+    import car_kit as kit
+    import rootssh_kit as rsk
+    import rootssh_ops as rso
+    import usb_core as core
+except ModuleNotFoundError as exc:
+    raise SystemExit(
+        "启动失败：无法导入核心模块 " + str(exc.name)
+        + "。请确认程序目录完整（应含 car_kit.py / helper.py / rootssh_kit.py / "
+        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.3.zip "
+        "完整解压后运行 INSTALL-Windows.bat；若文件确实存在，请检查 Windows "
+        "安全中心是否隔离了该文件或把程序目录加入白名单。"
+    )
 
 ROOT = Path(__file__).resolve().parent
 UI_INDEX = ROOT / "ui" / "index.html"
