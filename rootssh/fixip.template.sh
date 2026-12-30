@@ -9,7 +9,7 @@ log "=== fixip setup $(date) ==="
 log "uid=$(id)"
 log "owner=__PC_MAC__ __PC_IPS__"
 # 清理上次触发命令下载到一半的临时文件，避免残留旧脚本
-rm -f /home/tesla/fixip.sh.n
+rm -f /home/tesla/fixip.sh.n*
 # udevd cgroup 默认仅 200MB：UDEV 触发的 ssh/revwatch 会全部计入，隧道 ssh 会被 OOM 杀掉
 M=/sys/fs/cgroup/memory/udevd
 [ -d "$M" ] && { echo 4294967296 > "$M/memory.memsw.limit_in_bytes" 2>/dev/null; echo 2147483648 > "$M/memory.limit_in_bytes" 2>/dev/null; }
