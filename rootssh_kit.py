@@ -457,29 +457,29 @@ def normalize_ips(ips) -> list[str]:
 def trigger_command(ips, mac: str = "") -> str:
     """生成写到 U 盘 N-2 扇区的 REMOVE_CMD 命令（≤474 字节，由 core.validate_command 复核）。
 
-    两个关键点：
-    1. 先删除车机上残留的旧 /home/tesla/fixip.sh（原作者/旧电脑/旧 U 盘留下的文件，
-       内含旧密钥与旧 token），下载到临时文件 $F.n 成功后再原子 mv 覆盖，
-       绝不会因为下载失败而误执行老文件。
-    2. 不把电脑 IP 写死在 U 盘里：车机端自动按「ARP 表匹配电脑 MAC → 默认网关 →
-       常见热点网关 → 自身 /24 子网 8 并发探测」找到运行 HTTP:8000 的电脑并拉取
-       fixip.sh。各人网络不同（家用 Wi-Fi / 手机热点 / 车机热点 / 多网卡）都能自适配，
-       换 Wi-Fi、换网段、换电脑、换 U 盘都不需要手动清理车机。
+    三个关键点：
+    1. 同步先删除车机上残留的旧 /home/tesla/fixip.sh（原作者/旧电脑/旧 U 盘留下的文件，
+       内含旧密钥与旧 token），随后立即返回，不占用车机 udev 事件处理；绝不会因为
+       下载失败而误执行老文件。
+    2. 自动发现放到后台执行：按「ARP 表匹配电脑 MAC → 默认网关 → 自身 /24 子网
+       32 并发、倒序（254→1）优先扫高位地址」找到运行 HTTP:8000 的电脑，拉到
+       fixip.sh 后原子 mv 覆盖再执行。每个并发写独立临时文件，避免相互覆盖。
+    3. 不把电脑 IP 写死在 U 盘里：各人网络不同（家用 Wi-Fi / 手机热点 / 车机热点 /
+       多网卡）都能自适配，换 Wi-Fi、换网段、换电脑、换 U 盘都不需要手动清理车机。
     """
     token = fixip_token()
     safe_mac = (mac or "").lower()
     if not re.match(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", safe_mac):
         safe_mac = "no-mac"
     cmd = (
-        "/bin/sh -c 'T={tok};M={mac};F=/home/tesla/fixip.sh;P=$F.n;"
-        'C(){{ curl -fsS -m1 -o $P "http://$1:{port}/fixip.sh?t=$T";}};'
-        'rm -f $F $P;'
-        'for H in $(ip neigh|awk "/$M/{{print\\$1}}") $(ip ro|awk "/def/{{print\\$3}}") '
-        '172.20.10.1 192.168.137.1;do C $H&&break;done;'
-        '[ -s $P ]||{{ N=$(ip -4 addr|awk "/inet /{{split(\\$2,a,\\\".\\\");print a[1]\\\".\\\"a[2]\\\".\\\"a[3];exit}}");'
-        'for i in $(seq 254);do (C $N.$i)&[ $((i%8))=0 ]&&wait;done;wait;}};'
-        "[ -s $P ]&&mv $P $F&&sh $F'"
-    ).format(tok=token, mac=safe_mac, port=http_port())
+        "/bin/sh -c 'F=/home/tesla/fixip.sh;P=$F.n;rm -f $F $P*;"
+        f"(T={token};M={safe_mac};"
+        'C(){{ curl -fs -m1 -o $P$1 "http://$1:{port}/fixip.sh?t=$T"&&mv $P$1 $F;}};'
+        'for H in $(ip neigh|awk "/$M/{{print\\$1}}") $(ip ro|awk "/def/{{print\\$3}}");do C $H&&break;done;'
+        '[ -s $F ]||{{ N=$(ip -4 addr|awk "/inet /{{sub(/\\.[0-9]+\\/.*/,\\"\\",\\$2);print \\$2;exit}}");'
+        'for i in $(seq 254 -1 1);do (C $N.$i)&[ $((i%32))=0 ]&&wait;done;wait;}};'
+        "[ -s $F ]&&sh $F)>/dev/null 2>&1&'"
+    ).format(port=http_port())
     if len(cmd) > 474:
         raise KitError(f"触发命令长度 {len(cmd)} 字节，超过 474 字节上限")
     return cmd
