@@ -674,11 +674,13 @@ def http_stop() -> dict:
 # --------------------------------------------------------------------------- #
 def ensure_pydeps_path() -> Path:
     deps = runtime_dir() / "pydeps"
-    if deps.is_dir():
-        value = str(deps)
-        if value not in sys.path:
-            sys.path.insert(0, value)
-        importlib.invalidate_caches()
+    # Windows 内嵌包把依赖放在 runtime/pydeps（紧邻嵌入式 python.exe）
+    for candidate in (deps, ROOT / "runtime" / "pydeps"):
+        if candidate.is_dir():
+            value = str(candidate)
+            if value not in sys.path:
+                sys.path.insert(0, value)
+    importlib.invalidate_caches()
     return deps
 
 
@@ -705,6 +707,8 @@ def deps_info() -> dict:
 
 def install_asyncssh(progress=None) -> dict:
     """用当前 Python 的 pip 把 asyncssh 安装到 runtime/pydeps（仅本工具使用）。"""
+    if _load_asyncssh() is not None:
+        return {"ok": True, "deps": deps_info(), "message": "asyncssh 已内置，无需安装"}
     deps = runtime_dir() / "pydeps"
     deps.mkdir(parents=True, exist_ok=True)
     cmd = [
@@ -742,7 +746,9 @@ def install_asyncssh(progress=None) -> dict:
     if rc != 0 or not info["asyncssh"]:
         tail = "\n".join(lines[-8:]) if lines else "pip 返回非零且未找到模块"
         if any("No module named pip" in x for x in lines):
-            tail = "当前 Python 没有 pip，请先安装 pip，或在终端执行：python3 -m pip install asyncssh"
+            tail = ("当前 Python 没有 pip（Windows 内嵌的官方嵌入式 Python 默认不带 pip），"
+                    "请重新下载最新版 Tesla-Mark-Panel-Windows-v1.0.3.zip（已内置 asyncssh 依赖），"
+                    "或在终端执行 python -m ensurepip 后重试")
         return {"ok": False, "error": "安装 asyncssh 失败：" + tail, "logs": lines[-40:], "deps": info}
     return {"ok": True, "logs": lines[-30:], "deps": info, "message": "asyncssh 已安装，可启动反向 SSH 服务"}
 
