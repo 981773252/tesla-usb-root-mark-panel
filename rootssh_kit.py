@@ -454,17 +454,27 @@ def normalize_ips(ips) -> list[str]:
     return out
 
 
-def trigger_command(ips) -> str:
-    """生成写到 U 盘 N-2 扇区的 REMOVE_CMD 命令（≤474 字节，由 core.validate_command 复核）。"""
-    values = normalize_ips(ips)
-    if not values:
-        raise KitError("没有可用的电脑 IP：请先选择与车机同一 Wi-Fi 的网卡")
+def trigger_command(ips, mac: str = "") -> str:
+    """生成写到 U 盘 N-2 扇区的 REMOVE_CMD 命令（≤474 字节，由 core.validate_command 复核）。
+
+    不把电脑 IP 写死在 U 盘里：车机端自动按「ARP 表匹配电脑 MAC → 默认网关 →
+    常见热点网关 → 自身 /24 子网 8 并发探测」找到运行 HTTP:8000 的电脑并拉取
+    fixip.sh。各人网络不同（家用 Wi-Fi / 手机热点 / 车机热点 / 多网卡）都能自适配，
+    换 Wi-Fi、换网段也不需要重做 U 盘。
+    """
     token = fixip_token()
+    safe_mac = (mac or "").lower()
+    if not re.match(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", safe_mac):
+        safe_mac = "no-mac"
     cmd = (
-        "/bin/sh -c 'for H in %s; do "
-        "curl -fsS -m 3 -o /home/tesla/fixip.sh http://$H:%d/fixip.sh?t=%s && break; "
-        "done; chmod 755 /home/tesla/fixip.sh && sh /home/tesla/fixip.sh'"
-    ) % (" ".join(values), http_port(), token)
+        "/bin/sh -c 'T={tok};M={mac};F=/home/tesla/fixip.sh;"
+        'C(){{ curl -fsS -m 1 -o $F "http://$1:{port}/fixip.sh?t=$T";}};'
+        'for H in $(ip neigh|awk "/$M/{{print \\$1}}") $(ip route|awk "/default/{{print \\$3}}") '
+        '172.20.10.1 192.168.137.1 192.168.43.1;do C $H&&break;done;'
+        '[ -s $F ]||{{ N=$(ip -4 addr|awk -F"[./ ]" "/inet /{{print \\$4\\".\\"\\$5\\".\\"\\$6;exit}}");'
+        'for i in $(seq 254);do (C $N.$i)&[ $((i%8))=0 ]&&wait;done;wait;}};'
+        "[ -s $F ]&&sh $F'"
+    ).format(tok=token, mac=safe_mac, port=http_port())
     if len(cmd) > 474:
         raise KitError(f"触发命令长度 {len(cmd)} 字节，超过 474 字节上限")
     return cmd
@@ -1245,6 +1255,7 @@ def status(include_nics: bool = True) -> dict:
         "nics_error": nics_error,
         "primary_ip": next((n["ip"] for n in nics if n.get("primary")), ""),
         "fixip": fixip_meta(),
+        "trigger": trigger_command([], (next((n for n in nics if n.get("primary")), nics[0] if nics else None) or {}).get("mac", "")),
         "ssh_command": ssh_command_display(),
         "logs": recent_logs(),
         "data_dir": str(runtime_dir()),
