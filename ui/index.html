@@ -4038,7 +4038,8 @@ function rsRenderModels() {
   if (st) {
     const t = RS_MODELS_STATE.installed === "YES" ? "已安装" : RS_MODELS_STATE.installed === "NO" ? "未安装" : "未读取";
     st.textContent = t + " · 服务" + (RS_MODELS_STATE.svc === "YES" ? "运行" : RS_MODELS_STATE.svc === "NO" ? "停止" : "?") +
-      " · 订阅" + RS_MODELS_STATE.sources.length + " · 挂载" + RS_MODELS_STATE.mounted;
+      " · 订阅" + RS_MODELS_STATE.sources.length + " · 挂载" + RS_MODELS_STATE.mounted +
+      " · 车机车型 " + (S.rs.modelsCar === "MODEL_3" ? "Model 3" : "Model Y");
     st.className = "tag " + (RS_MODELS_STATE.installed === "YES" ? "green" : "amber");
   }
 }
@@ -4072,6 +4073,11 @@ function rsModelsParse(text) {
   let m;
   if ((m = /MODELSTATE installed=(\w+) svc=(\w+)/.exec(text))) {
     RS_MODELS_STATE.installed = m[1]; RS_MODELS_STATE.svc = m[2];
+  }
+  // 同步车机实际车型分类：之前面板固定默认 MODEL_Y，车机是 MODEL_3 时面板仍显示 Y，
+  // 点「Model Y 车型」之外的模型就会在车机上显示「不适配」且无法点选
+  if ((m = /MODELSTATE[^\n]*\bcar=(MODEL_[A-Z0-9]+)/.exec(text)) && m[1] !== S.rs.modelsCar) {
+    S.rs.modelsCar = m[1]; S.rs.modelsPick = ""; S.rs.modelsAngle = 0;
   }
   if ((m = /挂载层=(\d+)/.exec(text))) RS_MODELS_STATE.mounted = m[1] + " 层";
   const re = /^\s*SOURCE\s+(\S+)/gm; let sm;
@@ -5527,7 +5533,7 @@ function mockState() {
   }];
   return {
     ok: true,
-    app: { name: "Tesla USB Root", version: "1.0.7", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
+    app: { name: "Tesla USB Root", version: "1.0.8", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
     platform: "darwin", platform_label: "macOS · 演示数据", running_as_root: false,
     elevation: { can_write: true, method: "demo", label: "演示模式 · 模拟管理员授权" },
     fixed_in: "2026.38.5.13", tested_in: "2026.26.6.5 / 2026.26.200.11 / 2026.26.300.12",
