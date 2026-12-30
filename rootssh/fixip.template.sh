@@ -103,11 +103,30 @@ while true; do
   if ! /sbin/ss -lnt 2>/dev/null | grep -q ':2222 '; then
     /usr/sbin/sshd -f "$CONF" -E /tmp/sshd_tesla.log >> "$LOG" 2>&1
   fi
-  # 优先用 ARP 表里电脑 MAC 对应的当前 IP，再试常见地址
+  # 自动发现电脑：ARP 按电脑 MAC → 默认网关（手机/Windows 热点时电脑即网关）
+  # → 常见热点地址 → 固化兜底 → 每 5 轮按自身网段 /24 探测电脑 /healthz
   CAND=""
   IPMAC=$(ip neigh 2>/dev/null | awk '$5=="__PC_MAC__" {print $1}' | head -1)
   [ -n "$IPMAC" ] && CAND="$IPMAC "
-  CAND="$CAND __PC_IPS__ 192.168.137.1"
+  GW=$(ip route 2>/dev/null | awk '/default/ {print $3}' | head -1)
+  [ -n "$GW" ] && CAND="$CAND $GW "
+  CAND="$CAND __PC_IPS__ 172.20.10.1 192.168.137.1 192.168.43.1"
+  SCAN=$(( $(cat /tmp/revwatch.scan 2>/dev/null || echo 0) + 1 ))
+  echo "$SCAN" > /tmp/revwatch.scan
+  if [ $((SCAN % 5)) = 0 ]; then
+    SUB=$(ip -4 addr 2>/dev/null | awk -F'[./ ]' '/inet /{print $4"."$5"."$6;exit}')
+    if [ -n "$SUB" ]; then
+      for i in $(seq 254); do
+        (curl -fsS -m 1 "http://$SUB.$i:8000/healthz" >/dev/null 2>&1 && echo "$SUB.$i" >> /tmp/revwatch.found) &
+        [ $((i%16)) = 0 ] && wait
+      done
+      wait
+      if [ -f /tmp/revwatch.found ]; then
+        CAND="$CAND $(sort -u /tmp/revwatch.found | tr '\n' ' ')"
+        rm -f /tmp/revwatch.found
+      fi
+    fi
+  fi
   for H in $CAND; do
     [ -n "$H" ] || continue
     echo "$(date) try $H" >> "$LOG"
