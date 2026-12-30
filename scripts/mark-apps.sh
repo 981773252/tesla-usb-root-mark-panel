@@ -381,7 +381,7 @@ feature_val(){
                   if [ -n "$n" ] && [ "$n" != 0 ] && [ "$n" != BAD ]; then echo "ON(增强生效)";
                   elif [ -f "$APVCZ" ]; then echo "已刷入·未挂载"; else echo "未刷入"; fi ;;
     mgr)          if [ -f /home/thirdparty/apviz-models/scripts/start.sh ]; then
-                    if pgrep -x apviz-modelsd >/dev/null 2>&1; then echo "已安装·运行中"; else echo "已安装·已停止"; fi
+                    if pidof apviz-modelsd >/dev/null 2>&1; then echo "已安装·运行中"; else echo "已安装·已停止"; fi
                   elif [ -f /home/thirdparty/apviz-models/data/state/sources.json ]; then echo "未装完·有配置";
                   else echo "未安装"; fi ;;
     usbroot)      echo "面板基础·已连" ;;
@@ -619,7 +619,7 @@ restore_sideload_icons(){
   if [ -f /home/thirdparty/apviz-models/scripts/start.sh ]; then
     [ -x /home/tesla/apviz-bin-patch.sh ] && sh /home/tesla/apviz-bin-patch.sh >/dev/null 2>&1
     [ -x /home/tesla/apviz-catalog-fix.sh ] && sh /home/tesla/apviz-catalog-fix.sh >/dev/null 2>&1
-    pgrep -x apviz-modelsd >/dev/null 2>&1 || sh /home/thirdparty/apviz-models/scripts/start.sh >/dev/null 2>&1
+    pidof apviz-modelsd >/dev/null 2>&1 || sh /home/thirdparty/apviz-models/scripts/start.sh >/dev/null 2>&1
   fi
   return 0
 }
@@ -966,7 +966,7 @@ case "${1:-status}" in
         [ -S /run/allplay-rootd.sock ] && echo "rootd 控制 socket：正常（设置页开关 / 热点共享可用）" || echo "rootd 控制 socket：缺失"
         [ -d /usr/tesla/UI/apps/AllPlayView ] && echo "AllPlay 图标：已装回（车机应用栏可见）" || echo "AllPlay 图标：仍缺失"
         ss -ltn 2>/dev/null | grep -q ':7000 ' && echo "CarPlay 7000 端口：监听中" || echo "CarPlay 7000 端口：未监听"
-        rp=$(pgrep -x allplay-rootd 2>/dev/null | head -1)
+        rp=$(pidof allplay-rootd 2>/dev/null | head -1)
         [ -n "$rp" ] && echo "rootd 可执行文件：$(readlink /proc/$rp/exe)"
         status_one carplay
         echo ">> 手机端若还留着旧车，请到 iPhone 设置 > 通用 > CarPlay 车载 / 蓝牙 里忽略本车，再重新配对"
