@@ -70,19 +70,23 @@ for filename, link, car in PACKAGES:
             ensure_ascii=False, separators=(",", ":")).encode())
         stat["models"] += 1
 
-        # 预览图按 App 约定 <sha256 前 20 位>.jpg 存放
+        # 预览图按 App 约定存到 pictures/<pictures_id>/<sha256 前 20 位>.jpg
+        # pictures_id 与 apviz-modelsd 的 Model::pictures_id() 保持一致：
+        # sha256( 所有 spin.sha256 顺序拼接 + 所有 (shot.title + shot.sha256) 顺序拼接 ) 前 24 位
+        pic_key = "".join(x["sha256"] for x in m["preview"]["spin"]) + \
+                  "".join((x.get("title", "") + x["sha256"]) for x in m["preview"]["shots"])
+        pic_id = hashlib.sha256(pic_key.encode("utf-8")).hexdigest()[:24]
         for p in m["preview"]["spin"] + m["preview"]["shots"]:
             name = p["path"]
-            if name.startswith(pic_prefix):
-                pass
             data = z.read(name)
             assert hashlib.sha256(data).hexdigest() == p["sha256"], (m["id"], name)
             assert len(data) == p["size"], (m["id"], name)
-            put(pictures, "pictures/" + p["sha256"][:20] + ".jpg", data)
+            put(pictures, "pictures/" + pic_id + "/" + p["sha256"][:20] + ".jpg", data)
             stat["pictures"] += 1
         patched_models.append(m)
         index.append({"id": m["id"], "name": m["name"], "car": car,
                       "source": link, "source_id": sid, "root": m["root"].split("/")[1],
+                      "pictures_id": pic_id,
                       "version": m["version"], "author": m["author"]})
 
     manifest["models"] = patched_models
