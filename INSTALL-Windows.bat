@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>nul
 title Tesla Mark Panel - 一键安装
 
@@ -27,6 +27,19 @@ echo 安装目录：%DEST%
 echo 源目录  ：%SRC%
 echo.
 
+rem 安装前校验源码完整性，避免把残缺目录复制到安装目录
+set "MISSING="
+for %%F in (app.py car_kit.py helper.py rootssh_kit.py rootssh_ops.py usb_core.py ui\index.html) do (
+  if not exist "%SRC%\%%F" set "MISSING=!MISSING! %%F"
+)
+if defined MISSING (
+  echo [错误] 源目录缺少核心文件：!MISSING!
+  echo 请下载 Tesla-Mark-Panel-Windows-v1.0.3.zip（约 12.2 MB，133 个文件），
+  echo 完整解压后进入 Tesla-Mark-Panel 目录再运行本文件。
+  pause
+  exit /b 1
+)
+
 echo 正在复制程序文件（含内嵌 Python 运行环境，请稍候）…
 if not exist "%DEST%" mkdir "%DEST%" >nul 2>&1
 where robocopy >nul 2>nul
@@ -40,6 +53,17 @@ if not errorlevel 1 (
   )
 ) else (
   echo [错误] 系统缺少 robocopy，请手动把整个程序目录复制到：%DEST%
+  pause
+  exit /b 1
+)
+
+set "MISSING="
+for %%F in (app.py car_kit.py helper.py rootssh_kit.py rootssh_ops.py usb_core.py ui\index.html) do (
+  if not exist "%DEST%\%%F" set "MISSING=!MISSING! %%F"
+)
+if defined MISSING (
+  echo [错误] 安装后校验失败，缺少核心文件：!MISSING!
+  echo 请关闭正在运行的面板，重新下载 Tesla-Mark-Panel-Windows-v1.0.3.zip 完整解压后重试。
   pause
   exit /b 1
 )
@@ -64,7 +88,7 @@ if not defined PY (
 )
 if not defined PY (
   echo [错误] 未检测到可用的 Python 3.9 及以上版本，且安装包内缺少 runtime\python.exe。
-  echo 请改用 Tesla-Mark-Panel-Windows-NoPython.zip（内含官方嵌入式 Python 3.12.9）。
+  echo 请改用 Tesla-Mark-Panel-Windows-v1.0.3.zip（内含官方嵌入式 Python 3.12.9）。
   pause
   exit /b 1
 )
