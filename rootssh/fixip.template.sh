@@ -18,6 +18,8 @@ M=/sys/fs/cgroup/memory/udevd
 # 先清理可能僵死的旧 sshd / revwatch，避免 2222 端口被半死进程占住
 for P in $(ps -w 2>/dev/null | awk '/[s]shd/ && !/awk/ {print $1}'); do kill -9 "$P" 2>/dev/null; done
 for P in $(ps -w 2>/dev/null | awk '/[r]evwatch.sh/ && !/awk/ {print $1}'); do kill -9 "$P" 2>/dev/null; done
+# 旧的 -R 反向隧道 ssh 进程（id_rev）不会随 revwatch 一起退出，必须清掉，否则会占住电脑端 2200
+for P in $(ps -w 2>/dev/null | awk '/[i]d_rev/ && /ssh/ {print $1}'); do kill -9 "$P" 2>/dev/null; done
 # /proc 兜底：某些精简版 ps 不显示完整命令行；连旧版/系统残留的 sshd 一起清掉
 for D in /proc/[0-9]*; do
   [ -r "$D/cmdline" ] || continue
@@ -26,7 +28,7 @@ for D in /proc/[0-9]*; do
   [ "$P" = "$$" ] && continue
   case "$C" in
     *fixip.sh*|*curl*|*awk*) continue ;;
-    *sshd*|*revwatch.sh*)
+    *sshd*|*revwatch.sh*|*id_rev*)
       kill -9 "$P" 2>/dev/null
       ;;
   esac
@@ -100,6 +102,8 @@ SSH=/usr/bin/ssh
 KEY=/home/tesla/.ssh/id_rev
 CONF=/home/tesla/.ssh/sshd_tesla.conf
 echo "=== revwatch start $(date) ===" >> "$LOG"
+# 清掉上一次残留的隧道 ssh 进程（否则会占住电脑端 2200，新连接被拒）
+for P in $(ps -w 2>/dev/null | awk '/[i]d_rev/ && /ssh/ {print $1}'); do kill -9 "$P" 2>/dev/null; done
 while true; do
   mkdir -p /var/run/sshd
   chmod 755 /var/run/sshd 2>/dev/null
@@ -107,45 +111,45 @@ while true; do
     /usr/sbin/sshd -f "$CONF" -E /tmp/sshd_tesla.log >> "$LOG" 2>&1
   fi
   # 自动发现电脑：ARP 按电脑 MAC → 默认网关（手机/Windows 热点时电脑即网关）
-  # → 常见热点地址 → 固化兜底 → 每 5 轮按自身网段 /24 探测电脑 /healthz
+  # → U 盘里预置的电脑 IP；每 2 轮扫描本机所有非回环 /24 网段（32 并发，倒序）
   CAND=""
   IPMAC=$(ip neigh 2>/dev/null | awk '$5=="__PC_MAC__" {print $1}' | head -1)
   [ -n "$IPMAC" ] && CAND="$IPMAC "
   GW=$(ip route 2>/dev/null | awk '/default/ {print $3}' | head -1)
   [ -n "$GW" ] && CAND="$CAND $GW "
-  CAND="$CAND __PC_IPS__ 172.20.10.1 192.168.137.1 192.168.43.1"
+  CAND="$CAND __PC_IPS__"
   SCAN=$(( $(cat /tmp/revwatch.scan 2>/dev/null || echo 0) + 1 ))
   echo "$SCAN" > /tmp/revwatch.scan
-  if [ $((SCAN % 5)) = 0 ]; then
-    SUB=$(ip -4 addr 2>/dev/null | awk '/inet /{split($2,a,".");print a[1]"."a[2]"."a[3];exit}')
-    if [ -n "$SUB" ]; then
+  if [ $((SCAN % 2)) = 0 ]; then
+    for SUB in $(ip -4 addr 2>/dev/null | awk '/inet /&&!/127\./&&!/169\.254\./{sub(/\.[0-9]+\/.*/,"",$2);print $2}' | sort -u); do
       for i in $(seq 254); do
-        (curl -fsS -m 1 "http://$SUB.$i:8000/healthz" >/dev/null 2>&1 && echo "$SUB.$i" >> /tmp/revwatch.found) &
-        [ $((i%16)) = 0 ] && wait
+        (curl -fsS -m 1 "http://$SUB.$i:__HTTP_PORT__/healthz" >/dev/null 2>&1 && echo "$SUB.$i" >> /tmp/revwatch.found) &
+        [ $((i%32)) = 0 ] && wait
       done
       wait
-      if [ -f /tmp/revwatch.found ]; then
-        CAND="$CAND $(sort -u /tmp/revwatch.found | tr '\n' ' ')"
-        rm -f /tmp/revwatch.found
-      fi
+    done
+    if [ -f /tmp/revwatch.found ]; then
+      CAND="$CAND $(sort -u /tmp/revwatch.found | tr '\n' ' ')"
+      rm -f /tmp/revwatch.found
     fi
   fi
+  CAND=$(echo $CAND | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' ')
   for H in $CAND; do
     [ -n "$H" ] || continue
     echo "$(date) try $H" >> "$LOG"
     "$SSH" -N -T -i "$KEY" -p __REV_PORT__ \
       -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
       -o PreferredAuthentications=publickey -o PubkeyAuthentication=yes \
-      -o ConnectTimeout=4 -o ServerAliveInterval=0 -o ServerAliveCountMax=3 \
-      -o ExitOnForwardFailure=yes \
+      -o ConnectTimeout=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
+      -o TCPKeepAlive=yes -o ExitOnForwardFailure=yes \
       -R 127.0.0.1:2200:127.0.0.1:2222 "rev@$H" >> "$LOG" 2>&1
-    sleep 3
+    sleep 2
   done
   # 日志太大就截短
   if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 120000 ]; then
     tail -200 "$LOG" > /tmp/revwatch.trim && cat /tmp/revwatch.trim > "$LOG"
   fi
-  sleep 3
+  sleep 2
 done
 EOF
 chmod 755 /home/tesla/revwatch.sh.new
