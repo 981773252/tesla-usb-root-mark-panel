@@ -37,7 +37,7 @@ except ModuleNotFoundError as exc:
     raise SystemExit(
         "启动失败：无法导入核心模块 " + str(exc.name)
         + "。请确认程序目录完整（应含 car_kit.py / helper.py / rootssh_kit.py / "
-        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.8.zip "
+        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.9.zip "
         "完整解压后运行 INSTALL-Windows.bat；若文件确实存在，请检查 Windows "
         "安全中心是否隔离了该文件或把程序目录加入白名单。"
     )
@@ -54,7 +54,7 @@ BUNDLE_LOCK = threading.Lock()
 BUNDLE_JOBS: dict[str, dict] = {}
 APP_TOKEN_HEADER = "X-Tesla-USB-Root-Token"
 API_TOKEN = secrets.token_urlsafe(24)
-APP_VERSION = "1.0.8"
+APP_VERSION = "1.0.9"
 UPDATE_REPO = "981773252/tesla-usb-root-mark-panel"
 UPDATE_CACHE = {"at": 0.0, "data": None}
 UPDATE_LOCK = threading.Lock()
@@ -941,11 +941,11 @@ def api_ai_assist(body: dict):
 
 ASSET_RELEASE_BASE = os.environ.get(
     "TESLA_ASSET_BASE_URL",
-    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.8",
+    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.9",
 )
 ASSET_CACHE = Path(os.environ.get("TESLA_ASSET_CACHE") or (Path.home() / ".tesla-mark-panel-cache"))
 LARGE_ASSETS = {
-    "bundle": {"rel": "arc10/arc10-bundle.tar.gz", "remote": "arc10-bundle.tar.gz", "min_bytes": 20_000_000},
+    "bundle": {"rel": "arc10/arc10-bundle.tar.gz", "remote": "arc10-bundle.tar.gz", "min_bytes": 4_000_000},
     "preview": {"rel": "arc10/preview", "remote": "arc10-preview.zip", "min_bytes": 2_000_000},
 }
 
@@ -1031,18 +1031,28 @@ def api_assets_ensure(body: dict):
     }
 
 
+def _arc10_car(body: dict) -> str:
+    car = str((body or {}).get("car") or "").strip().upper()
+    return car if car in ("MODEL_Y", "MODEL_3") else ""
+
+
 def api_arc10_install(body: dict):
-    """在软件里一键在线安装 ARC10 Model 3 / Model Y 各 10 款到车机「车辆模型」App。"""
-    run = rso.start_command("sh /home/tesla/arc10-install.sh", 600)
+    """在线安装 ARC10 V2 模型：body.car 指定 MODEL_Y / MODEL_3，缺省两车型合并安装。"""
+    car = _arc10_car(body)
+    cmd = "sh /home/tesla/arc10-install.sh" + (" " + car if car else "")
+    run = rso.start_command(cmd, 600)
+    nm = {"MODEL_Y": "Model Y", "MODEL_3": "Model 3"}.get(car, "Model 3 / Model Y 各 10 款")
     return (200 if run.get("ok") else 400), {
         "ok": run.get("ok"), "exec": run,
-        "message": run.get("message") or "ARC10 在线安装任务已启动，完成后打开车机「车辆模型」即可看到 20 款模型",
+        "message": run.get("message") or ("ARC10 V2 " + nm + " 在线安装任务已启动，完成后打开车机「车辆模型」查看"),
     }
 
 
 def api_arc10_remove(body: dict):
-    """在软件里一键删除 ARC10 Model 3 / Model Y 共 20 款模型。"""
-    run = rso.start_command("sh /home/tesla/arc10-install.sh remove", 120)
+    """删除 ARC10 V2 模型：body.car 指定 MODEL_Y / MODEL_3，缺省全部删除。"""
+    car = _arc10_car(body)
+    cmd = "sh /home/tesla/arc10-install.sh remove" + (" " + car if car else "")
+    run = rso.start_command(cmd, 120)
     return (200 if run.get("ok") else 400), {
         "ok": run.get("ok"), "exec": run,
         "message": run.get("message") or "ARC10 模型删除任务已启动",
