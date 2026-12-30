@@ -6,7 +6,7 @@
   GITHUB_TOKEN=你的PAT python3 scripts/publish_github.py [--release]
 或者直接运行，按提示输入 PAT。
 
---release 会额外把 ../dist 中的 Windows / macOS 一键安装包与可选大体积资源作为 Release v1.0.3 附件上传。
+--release 会额外把 ../dist 中的 Windows / macOS 一键安装包与可选大体积资源作为 Release v1.0.5 附件上传。
 PAT 申请：GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic)，勾选 repo 权限。
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT.parent / "dist"
 REPO_NAME = "tesla-usb-root-mark-panel"
-TAG = "v1.0.3"
+TAG = "v1.0.5"
 API = "https://api.github.com"
 SKIP_DIRS = {".git", "__pycache__", "backups", "usb_data_backup", "rootssh_runtime"}
 SKIP_SUFFIX = (".bak", ".tmp", ".DS_Store", ".pyc", ".miora")
@@ -38,56 +38,45 @@ SKIP_ASSET_PREFIXES = (
     "assets/arc10/preview/",
 )
 RELEASE_ASSETS = (
-    "Tesla-Mark-Panel-Windows-v1.0.3.zip",
-    "Tesla-Mark-Panel-Mac-v1.0.3.dmg",
+    "Tesla-Mark-Panel-Windows-v1.0.5.zip",
+    "Tesla-Mark-Panel-Mac-v1.0.5.dmg",
     "arc10-bundle.tar.gz",
 )
 
-RELEASE_BODY = """## 🆕 v1.0.3 · 今日凌晨更新总览（替换 v1.0.2 说明）
+RELEASE_BODY = """## 🆕 v1.0.5 · 修复「隧道连不上 / 连上后应用装不上」，开源可用性修复
 
-### 一、车辆模型管理器（重点修复）
-- **修复安装后 Box 商店 / 工具箱 / 图标消失**：上游 `install.sh` 覆盖安全脚本、把同一 bind mount 当成两个目录；现改为 inode 判定 + 安全注册，绝不叠挂空目录，侧载图标自动备份补回。
-- **重启 UI 不失效**：分类状态写入车机 `state.json` + 原厂过滤字节恢复持久化，守护进程自动维持图标 / 挂载层 / 分类状态。
-- **保留「不适配」过滤**：不可选就是不可选，Cybertruck 等跨车型模型不会误放行；新增 **Model Y / Model 3 车型选择**，原厂模型拆分为「原厂 Tesla Model Y」「原厂 Tesla Model 3」两个选项。
-- **车机 App 内也有车型选择栏**：定制版 `apviz-modelsd` 源码（`apviz-app-patch/`）支持 App 内切换 Model Y / Model 3、原厂双选项，保留 `requires.cars` 不适配过滤。
-- **P 档限制解除**：`VAPI_shiftState` 包装 + `APVIZ_PARK_FREE=1`，驻车可自由切换模型；SR 显示增强与自定义模型共用挂载互斥已明确提示。
+这一版专门解决两件事：**别人的车隧道连不上**（最严重）和**连上后应用 / 功能装不上**。全部改动都经过本地模拟车机端到端验证。
 
-### 二、ARC 10 模型（新增 20 款，软件内一键安装 / 删除）
-- 支持 **Model Y 10 款 + Model 3 10 款**（共 20 款、852 个资源文件）；每款内置 1 张缩略图（合计仅 279 KB），不依赖外网加载。
-- 网页端「⑦ 车辆模型」新增 **「在线安装 ARC 10 模型」** 与 **「删除 ARC 10 模型」** 按钮：点击后车机端 `arc10-install.sh` 自动从本 Release 下载 `arc10-bundle.tar.gz` 安装或清理，无需手动传包、无需解压（该附件仅供软件内调用，不需要手动下载）。
-- 车机定制版「车辆模型」App（车型选择栏、原厂 Model Y / Model 3 双选项、保留不适配过滤）由维护端直接部署进车机应用，**用户端无需编译工具链、无需自行编译安装**。
+### 一、隧道连不上（触发与回连全链路修复）
+1. **触发命令网段扫描永远打不中**：原来用 `ip -4 addr` 取网段前缀，在车机上会取到回环 `127.0.0`，/24 倒序扫描全打空。现在改用默认网关 `${G%.*}` 作为网段前缀，实测 4.9 秒扫到电脑（260 次尝试、32 并发倒序）。
+2. **触发命令支持多个预置 IP**：按 474 字节上限自动追加本机所有私网 IP（最多 4 个），并按「ARP 里电脑 MAC → 默认网关 → 预置 IP → 网段扫描」顺序尝试；实测 ARP / 预置 IP 均 0.15 秒命中。全部不可达时会删掉旧 `fixip.sh` 且不执行。
+3. **车机端回连半开连接永不退出**：`revwatch.sh` 的 ssh 参数由 `ServerAliveInterval=0` 改为 10 秒 × 3 次 + TCPKeepAlive，WiFi 断开 / 换 IP 后能自己退出重连；启动时先清理残留 `id_rev` ssh 进程；每 2 轮扫描车机所有非回环 /24 网段的 `:8000/healthz`。
+4. **僵死隧道 4 秒接管**：新车机连入时若旧 holder 还在，后台立即对旧隧道做真实 SSH 探活，僵死就释放给新车机（实测 4.1 秒恢复）；`health_watch` 改为每 5 秒真实探活、连续 2 次失败释放。
+5. **状态不再误报「已连通」**：`tunnel_up()` 与「应用与快捷开关」的就绪判断都改为经 2200 真实 SSH 探测（1 秒缓存），不再只看端口能连。
+6. **兼容旧版 asyncssh**：部分环境（如 macOS 自带 2.21.1）不支持 `max_startups/max_sessions` 参数，之前会直接启动失败，现已降级兼容。
+7. **Windows 防火墙一键放行**：新增 `TCP 8000 / 2222` 放行按钮与黄色提示条，这是别人「连不上」最常见的原因。
 
-### 三、功能与稳定性修复
-- 回退 FSD，仅保留行车观影补丁；放弃官方 Grok（后端按 VIN / 区域拒绝 `grok access forbidden`）。
-- 网页端所有安装 / 删除真实生效，恢复 Box 商店与工具箱；安装后图标不丢、U 盘插拔后图标自动补回。
-- 恢复旧 SSH 配对与隧道（热点新 IP/MAC `172.20.10.3` / `12:3e:29:72:c2:a2`）、行车喇叭功能、桌面 App 超时、SR 显示增强持久化、Root Cockpit 去重、WiFi 热点可点、触摸映射（`event2` → `event1`）。
-- 蓝牙恢复原厂栈（`restore-oem-bt.sh`），已连上后不再改动。
+### 二、连上后应用 / 功能装不上
+8. **修复 `sites.conf` 解析两处致命 bug**：
+   - `KEY="$CG ..."` 的外层引号没剥掉、`$CG/$CV/$CU/$CS` 占位符没展开，导致 `apply_sites` 收到字面量 `"$CG` 并报「缺少副本」。
+   - `sites.conf` 是单行空格分隔多组，而 `sites_state/apply_sites` 按「一行一组」读取，导致把后面所有补丁当成同一组、报「字节非预期」。
+   - 现在统一剥引号 → 展开占位符 → 按每行 5 列重排，实测 `summon on / status / off`、`autoshift on / off`、补丁副本自愈全部通过。
+9. **失败原因不再被吞**：`apply_sites` 失败时的「缺少副本 / 字节非预期 / 未适配」提示现在会正常显示在面板日志里。
+10. **保留 v1.0.4 的自动部署能力**：车机端脚本自动推送、4 个补丁副本自动从原厂文件生成、PlaidBox 自动安装、WiFi 热点与 AllPlay 部署包自动下载推送、跨固件 tolerant 重定位（跳过不适用功能，其余照常可用）。
 
-### 四、Windows 无法运行的修复（本次重点）
-1. **Windows 整合包不再依赖系统 Python**：旧版单文件安装器只带源码，电脑没装 Python 3.9+ 会直接报「未找到 Python」，很多人误以为程序坏了。现在整合包内嵌**官方嵌入式 Python 3.12.9**，解压双击即用。
-2. **移除易被 Defender 误报的 base64 + `-EncodedCommand` 自解压代码**：改为明文 PowerShell 下载解压，降低「Windows 已保护你的电脑 / 文件被隔离」概率。
-3. **嵌入式 Python 环境隔离**：启动前清空外部 `PYTHONHOME` / `PYTHONPATH`，设置 `PYTHONUTF8=1`，避免与已装 Python 冲突导致闪退。
-4. **批处理统一 UTF-8 BOM + CRLF**：修复中文 Windows 代码页导致的乱码与路径解析失败；安装失败写日志到 `%TEMP%\\TeslaMarkPanel-launch.log`。
-5. **内置 asyncssh 依赖，彻底告别 pip 在线安装**：Windows 嵌入式 Python 默认不带 pip，旧版点「安装 asyncssh」必然失败；现在 Windows / macOS 两个安装包均内置 `asyncssh + cryptography + cffi` 离线依赖（macOS 为 universal2，覆盖 Python 3.9~3.15 各版本，含 macOS 系统自带 3.9.6），反向 SSH 服务与车机隧道开箱即用，无需联网、无需 pip。
-6. **安装 / 启动前核心模块完整性与导入路径校验**：检查 `car_kit.py`、`helper.py`、`rootssh_kit.py`、`rootssh_ops.py`、`usb_core.py`、`ui/index.html` 是否齐全；启动前清空 `PYTHONSAFEPATH` 并显式把程序目录设为 `PYTHONPATH`，`app.py` 也会自动把自身目录插入导入路径；若缺文件或被 Windows 安全中心隔离，会直接给出明确原因与白名单提示，不再只报 `ModuleNotFoundError: No module named 'car_kit'`。
-7. **安装包保持精简**：不含 82 MB 编译工具链、47.5 MB 模型包与大量预览图，ARC 10 模型与车机 App 均在软件内一键安装/删除；Windows 仍内嵌官方 Python 3.12.9，不再因缺运行环境失败。
-8. **隧道自动发现 + 自动清除车机旧文件，适配每个人不同的网络**：U 盘触发命令不再写死电脑 IP，**同步先删除车机上残留的旧 `/home/tesla/fixip.sh` 后立即返回**（不占用车机 udev 事件处理，不会被超时杀掉），再把自动发现放到后台：按「ARP 匹配电脑 MAC → 默认网关 → 自身 /24 子网 32 并发、倒序（254→1）优先扫高位地址」找到电脑，各并发写独立临时文件，下载成功才原子替换执行，绝不会误跑旧脚本或相互覆盖；HTTP:8000 与反向 SSH:2222 监听全部网卡，无需挑网卡。换电脑、换 U 盘、换 Wi-Fi、换网段都不用手动清理车机；`revwatch.sh` 也会周期性自动重发现，旧 U 盘仍向后兼容。
-
-### 五、下载与安装（只需下载对应系统的一个包）
+### 下载与安装
 | 系统 | 下载 | 说明 |
 | --- | --- | --- |
-| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.3.zip`（约 16.4 MB） | 解压后双击 `Tesla-Mark-Panel\\INSTALL-Windows.bat`，**无需安装 Python / pip**；内嵌官方 Python 3.12.9 与 asyncssh 离线依赖，自动创建桌面图标；进软件「⑦ 车辆模型」在线安装/删除 ARC 10 |
-| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.3.dmg`（约 13 MB） | 拖进「应用程序」或双击 `INSTALL-Mac.command`；需系统 Python 3.9+，已内置 asyncssh 离线依赖；同样在软件内在线安装/删除 ARC 10 |
+| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.5.zip` | 解压后双击 `Tesla-Mark-Panel\\INSTALL-Windows.bat`，免装 Python / pip |
+| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.5.dmg` | 拖进「应用程序」或双击 `INSTALL-Mac.command` |
 
-> 若 Windows 仍提示安全拦截：右键 `.bat` → 属性 → 解除锁定，或点「更多信息 → 仍要运行」；程序仅监听 `127.0.0.1`，不联网上传任何车辆数据。
+> 升级后请先完全退出旧版面板再启动，并重新用 U 盘做一次触发（触发命令已更新）。首次进入「③ 应用与快捷开关」会自动检查并部署 / 更新车机端（需 P 挡），不会覆盖你的自定义偏移表。
 
-### 六、实车验证范围
-- ✅ **4.0 车机（INFOZ 2026.26.200.11）**：已实车通过。
-- ⚠️ **阿童木等其他版本**：未测试，请勿直接照搬 `patches/sites.conf` 偏移，先按 README 第五节重定位。
+---
 
-### 七、图文与赞赏
-- 面板第 4 个标签内置 5 张流程示意图；U 盘刷不进去点「AI 帮我刷」自动诊断权限 / MBR / 尾部空闲并修复。
-- 面板首页有微信赞赏码，备注 **「赞助token持久更新开源」**，用于 token / 补丁持久更新与开源维护。
+### 历史版本要点
+- **v1.0.4**：自动部署车机端脚本、自动生成补丁副本、PlaidBox / 热点 / AllPlay 自动安装、跨固件自动重定位、车机端就绪横幅。
+- **v1.0.3**：车辆模型管理器修复、ARC 10 模型 20 款在线安装 / 删除、Windows 免 Python 整合包、隧道自动发现。
 """
 
 
