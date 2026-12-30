@@ -71,6 +71,7 @@ RELEASE_BODY = """## 🆕 v1.0.3 · 今日凌晨更新总览（替换 v1.0.2 说
 5. **内置 asyncssh 依赖，彻底告别 pip 在线安装**：Windows 嵌入式 Python 默认不带 pip，旧版点「安装 asyncssh」必然失败；现在 Windows / macOS 两个安装包均内置 `asyncssh + cryptography + cffi` 离线依赖（macOS 为 universal2，覆盖 Python 3.9~3.15 各版本，含 macOS 系统自带 3.9.6），反向 SSH 服务与车机隧道开箱即用，无需联网、无需 pip。
 6. **安装 / 启动前核心模块完整性与导入路径校验**：检查 `car_kit.py`、`helper.py`、`rootssh_kit.py`、`rootssh_ops.py`、`usb_core.py`、`ui/index.html` 是否齐全；启动前清空 `PYTHONSAFEPATH` 并显式把程序目录设为 `PYTHONPATH`，`app.py` 也会自动把自身目录插入导入路径；若缺文件或被 Windows 安全中心隔离，会直接给出明确原因与白名单提示，不再只报 `ModuleNotFoundError: No module named 'car_kit'`。
 7. **安装包保持精简**：不含 82 MB 编译工具链、47.5 MB 模型包与大量预览图，ARC 10 模型与车机 App 均在软件内一键安装/删除；Windows 仍内嵌官方 Python 3.12.9，不再因缺运行环境失败。
+8. **隧道自动发现，适配每个人不同的网络**：U 盘触发命令不再写死电脑 IP，车机按「ARP 匹配电脑 MAC → 默认网关 → 常见热点网关（172.20.10.1 / 192.168.137.1 / 192.168.43.1）→ 自身 /24 子网并发探测」自动找到电脑；HTTP:8000 与反向 SSH:2222 改为监听全部网卡，无需挑网卡。家用 Wi-Fi、手机热点、Windows 移动热点、车机热点都能连，换 Wi-Fi / 换网段不用重做 U 盘；`revwatch.sh` 也会周期性自动重发现，旧 U 盘仍向后兼容。
 
 ### 五、下载与安装（只需下载对应系统的一个包）
 | 系统 | 下载 | 说明 |
