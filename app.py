@@ -941,7 +941,7 @@ def api_ai_assist(body: dict):
 
 ASSET_RELEASE_BASE = os.environ.get(
     "TESLA_ASSET_BASE_URL",
-    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.3",
+    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.8",
 )
 ASSET_CACHE = Path(os.environ.get("TESLA_ASSET_CACHE") or (Path.home() / ".tesla-mark-panel-cache"))
 LARGE_ASSETS = {
