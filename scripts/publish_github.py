@@ -6,7 +6,7 @@
   GITHUB_TOKEN=你的PAT python3 scripts/publish_github.py [--release]
 或者直接运行，按提示输入 PAT。
 
---release 会额外把 ../dist 中的 Windows / macOS 一键安装包与可选大体积资源作为 Release v1.0.5 附件上传。
+--release 会额外把 ../dist 中的 Windows / macOS 一键安装包与可选大体积资源作为 Release v1.0.6 附件上传。
 PAT 申请：GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic)，勾选 repo 权限。
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT.parent / "dist"
 REPO_NAME = "tesla-usb-root-mark-panel"
-TAG = "v1.0.5"
+TAG = "v1.0.6"
 API = "https://api.github.com"
 SKIP_DIRS = {".git", "__pycache__", "backups", "usb_data_backup", "rootssh_runtime"}
 SKIP_SUFFIX = (".bak", ".tmp", ".DS_Store", ".pyc", ".miora")
@@ -38,43 +38,39 @@ SKIP_ASSET_PREFIXES = (
     "assets/arc10/preview/",
 )
 RELEASE_ASSETS = (
-    "Tesla-Mark-Panel-Windows-v1.0.5.zip",
-    "Tesla-Mark-Panel-Mac-v1.0.5.dmg",
+    "Tesla-Mark-Panel-Windows-v1.0.6.zip",
+    "Tesla-Mark-Panel-Mac-v1.0.6.dmg",
     "arc10-bundle.tar.gz",
 )
 
-RELEASE_BODY = """## 🆕 v1.0.5 · 修复「隧道连不上 / 连上后应用装不上」，开源可用性修复
+RELEASE_BODY = """## 🆕 v1.0.6 · 修复「点安装应用商店 / 应用没反应，没有真正装到车机面板」
 
-这一版专门解决两件事：**别人的车隧道连不上**（最严重）和**连上后应用 / 功能装不上**。全部改动都经过本地模拟车机端到端验证。
+### 现象
+隧道已显示连通，但在面板「③ 应用与快捷开关」点「安装 / 启用商店」没有反应，车机屏幕上也没有出现应用商店图标，像是没写进去。
 
-### 一、隧道连不上（触发与回连全链路修复）
-1. **触发命令网段扫描永远打不中**：原来用 `ip -4 addr` 取网段前缀，在车机上会取到回环 `127.0.0`，/24 倒序扫描全打空。现在改用默认网关 `${G%.*}` 作为网段前缀，实测 4.9 秒扫到电脑（260 次尝试、32 并发倒序）。
-2. **触发命令支持多个预置 IP**：按 474 字节上限自动追加本机所有私网 IP（最多 4 个），并按「ARP 里电脑 MAC → 默认网关 → 预置 IP → 网段扫描」顺序尝试；实测 ARP / 预置 IP 均 0.15 秒命中。全部不可达时会删掉旧 `fixip.sh` 且不执行。
-3. **车机端回连半开连接永不退出**：`revwatch.sh` 的 ssh 参数由 `ServerAliveInterval=0` 改为 10 秒 × 3 次 + TCPKeepAlive，WiFi 断开 / 换 IP 后能自己退出重连；启动时先清理残留 `id_rev` ssh 进程；每 2 轮扫描车机所有非回环 /24 网段的 `:8000/healthz`。
-4. **僵死隧道 4 秒接管**：新车机连入时若旧 holder 还在，后台立即对旧隧道做真实 SSH 探活，僵死就释放给新车机（实测 4.1 秒恢复）；`health_watch` 改为每 5 秒真实探活、连续 2 次失败释放。
-5. **状态不再误报「已连通」**：`tunnel_up()` 与「应用与快捷开关」的就绪判断都改为经 2200 真实 SSH 探测（1 秒缓存），不再只看端口能连。
-6. **兼容旧版 asyncssh**：部分环境（如 macOS 自带 2.21.1）不支持 `max_startups/max_sessions` 参数，之前会直接启动失败，现已降级兼容。
-7. **Windows 防火墙一键放行**：新增 `TCP 8000 / 2222` 放行按钮与黄色提示条，这是别人「连不上」最常见的原因。
+### 原因
+1. **安装按钮被静默禁用**：只要面板内部的「配置表」没成功读到车机真实值（记为离线），所有「安装 / 删除」按钮就会被设成 `disabled`，而禁用状态没有任何提示——点下去完全没反应，也不报错。
+2. **装完商店没有刷新车机桌面**：面板自动安装 PlaidBox 时带的参数会跳过 UI 刷新（`--no-reload`），装完只启动了后台挂载与守护进程，车机桌面没重新加载，所以用户看不到「应用商店」图标；点「启用商店」时也只做了挂载启用，没有刷新桌面。
+3. 安装/删除按钮在隧道未连通时同样被静默禁用，不会给出原因。
 
-### 二、连上后应用 / 功能装不上
-8. **修复 `sites.conf` 解析两处致命 bug**：
-   - `KEY="$CG ..."` 的外层引号没剥掉、`$CG/$CV/$CU/$CS` 占位符没展开，导致 `apply_sites` 收到字面量 `"$CG` 并报「缺少副本」。
-   - `sites.conf` 是单行空格分隔多组，而 `sites_state/apply_sites` 按「一行一组」读取，导致把后面所有补丁当成同一组、报「字节非预期」。
-   - 现在统一剥引号 → 展开占位符 → 按每行 5 列重排，实测 `summon on / status / off`、`autoshift on / off`、补丁副本自愈全部通过。
-9. **失败原因不再被吞**：`apply_sites` 失败时的「缺少副本 / 字节非预期 / 未适配」提示现在会正常显示在面板日志里。
-10. **保留 v1.0.4 的自动部署能力**：车机端脚本自动推送、4 个补丁副本自动从原厂文件生成、PlaidBox 自动安装、WiFi 热点与 AllPlay 部署包自动下载推送、跨固件 tolerant 重定位（跳过不适用功能，其余照常可用）。
+### 修复
+- **安装 / 删除按钮不再因「配置表离线」被禁用**：只受「正在执行中」限制；隧道未连通时点击会弹出明确提示（「隧道未连通：请先…」），不再毫无反应。
+- **安装 PlaidBox 后刷新车机桌面**：去掉 `--no-reload`，安装完成会按 P 挡安全联锁自动 `reload-ui`，车机桌面立即出现「应用商店 / PlaidBox」图标。
+- **「启用商店」后自动刷新桌面**：`sh mark-apps.sh appstore on` 在启用挂载 / 守护进程后，P 挡会自动刷新车机 UI；非 P 挡会提示「驻车后点「刷新 UI/图标」」。
+- 安装失败时日志会完整保留车机端输出（Python 下载安装脚本失败、车机连不上 plaidbox.lolis.in 等都会写在面板日志区，方便定位）。
 
 ### 下载与安装
 | 系统 | 下载 | 说明 |
 | --- | --- | --- |
-| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.5.zip` | 解压后双击 `Tesla-Mark-Panel\\INSTALL-Windows.bat`，免装 Python / pip |
-| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.5.dmg` | 拖进「应用程序」或双击 `INSTALL-Mac.command` |
+| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.6.zip` | 解压后双击 `Tesla-Mark-Panel\\INSTALL-Windows.bat`，免装 Python / pip |
+| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.6.dmg` | 拖进「应用程序」或双击 `INSTALL-Mac.command` |
 
-> 升级后请先完全退出旧版面板再启动，并重新用 U 盘做一次触发（触发命令已更新）。首次进入「③ 应用与快捷开关」会自动检查并部署 / 更新车机端（需 P 挡），不会覆盖你的自定义偏移表。
+> 升级后请先完全退出旧版面板再启动。若点安装后仍未出现图标：请把面板日志区的文字发出来，重点看是否有「下载 PlaidBox 安装脚本失败」或车机端 `curl` 报错（车机需要能访问 plaidbox.lolis.in，可用手机热点让车机联网后重试）。
 
 ---
 
 ### 历史版本要点
+- **v1.0.5**：修复隧道触发命令网段/多 IP、revwatch 半开连接、僵死 holder 4 秒接管、真实 SSH 探活、Windows 防火墙一键放行；修复 `sites.conf` 引号与占位符解析、单行 5 列重排。
 - **v1.0.4**：自动部署车机端脚本、自动生成补丁副本、PlaidBox / 热点 / AllPlay 自动安装、跨固件自动重定位、车机端就绪横幅。
 - **v1.0.3**：车辆模型管理器修复、ARC 10 模型 20 款在线安装 / 删除、Windows 免 Python 整合包、隧道自动发现。
 """
