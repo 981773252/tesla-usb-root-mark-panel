@@ -37,7 +37,7 @@ except ModuleNotFoundError as exc:
     raise SystemExit(
         "启动失败：无法导入核心模块 " + str(exc.name)
         + "。请确认程序目录完整（应含 car_kit.py / helper.py / rootssh_kit.py / "
-        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.5.zip "
+        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.6.zip "
         "完整解压后运行 INSTALL-Windows.bat；若文件确实存在，请检查 Windows "
         "安全中心是否隔离了该文件或把程序目录加入白名单。"
     )
@@ -65,7 +65,7 @@ def build_state() -> dict:
         "ok": True,
         "app": {
             "name": "Tesla USB Root",
-            "version": "1.0.5",
+            "version": "1.0.6",
             "repo": "https://github.com/Kaiser-DMr/Tesla-CMD",
         },
         "platform": platform.system().lower(),
