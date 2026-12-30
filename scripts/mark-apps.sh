@@ -168,12 +168,28 @@ EOF
   elif [ "$on" = 0 ]; then echo off
   else echo partial; fi
 }
+# 补丁副本不存在时，从当前原厂文件现场生成（新用户车上首次安装）
+seed_patch_copy(){
+  case "$1" in
+    "$CG") src=/usr/tesla/UI/lib/libQtCarGUI.so.1.0.0 ;;
+    "$CV") src=/usr/tesla/UI/lib/libQtCarVAPI.so.1.0.0 ;;
+    "$CU") src=/usr/tesla/UI/lib/libQtCarUtils.so.1.0.0 ;;
+    "$CS") src=/usr/tesla/UI/bin/QtCarServer ;;
+    *) return 1 ;;
+  esac
+  [ -f "$src" ] || return 1
+  mkdir -p "$(dirname "$1")" || return 1
+  cp -a "$src" "$1" || return 1
+  echo "   + 已从原厂文件生成补丁副本 $1"
+  return 0
+}
 # 先全量预检再写入，避免半刷
 apply_sites(){
   asites="$1"; adir="$2"
+  [ -n "$(printf '%s' "$asites" | tr -d ' \t\n')" ] || { echo "!! 当前固件未适配此功能（sites.conf 中没有可用偏移），已取消"; return 1; }
   while read -r sf so sl soo sp; do
     [ -z "$sf" ] && continue
-    [ -f "$sf" ] || { echo "!! 缺少副本 $sf，已取消"; return 1; }
+    if [ ! -f "$sf" ]; then seed_patch_copy "$sf" || { echo "!! 缺少副本 $sf，已取消"; return 1; }; fi
     cur=$(getb "$sf" "$so" "$sl")
     if [ "$cur" != "$soo" ] && [ "$cur" != "$sp" ]; then
       echo "!! $sf @$so 字节非预期 [$cur]，已取消，未改动任何文件"; return 1
