@@ -6,7 +6,7 @@
   GITHUB_TOKEN=你的PAT python3 scripts/publish_github.py [--release]
 或者直接运行，按提示输入 PAT。
 
---release 会额外把 ../dist 中的 Windows / macOS 一键安装包与可选大体积资源作为 Release v1.0.6 附件上传。
+--release 会额外把 ../dist 中的 Windows / macOS 一键安装包与可选大体积资源作为 Release v1.0.7 附件上传。
 PAT 申请：GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic)，勾选 repo 权限。
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT.parent / "dist"
 REPO_NAME = "tesla-usb-root-mark-panel"
-TAG = "v1.0.6"
+TAG = "v1.0.7"
 API = "https://api.github.com"
 SKIP_DIRS = {".git", "__pycache__", "backups", "usb_data_backup", "rootssh_runtime"}
 SKIP_SUFFIX = (".bak", ".tmp", ".DS_Store", ".pyc", ".miora")
@@ -38,41 +38,49 @@ SKIP_ASSET_PREFIXES = (
     "assets/arc10/preview/",
 )
 RELEASE_ASSETS = (
-    "Tesla-Mark-Panel-Windows-v1.0.6.zip",
-    "Tesla-Mark-Panel-Mac-v1.0.6.dmg",
+    "Tesla-Mark-Panel-Windows-v1.0.7.zip",
+    "Tesla-Mark-Panel-Mac-v1.0.7.dmg",
     "arc10-bundle.tar.gz",
 )
 
-RELEASE_BODY = """## 🆕 v1.0.6 · 修复「点安装应用商店 / 应用没反应，没有真正装到车机面板」
+RELEASE_BODY = """## 🆕 v1.0.7 · 别人（新用户）能不能用：干净环境实测 + 版本更新提醒
 
-### 现象
-隧道已显示连通，但在面板「③ 应用与快捷开关」点「安装 / 启用商店」没有反应，车机屏幕上也没有出现应用商店图标，像是没写进去。
+这一版针对「**别人装不上**」再补两块：把「别人」的环境从零模拟跑通，并加上版本更新提醒，避免大家一直用旧版。
 
-### 原因
-1. **安装按钮被静默禁用**：只要面板内部的「配置表」没成功读到车机真实值（记为离线），所有「安装 / 删除」按钮就会被设成 `disabled`，而禁用状态没有任何提示——点下去完全没反应，也不报错。
-2. **装完商店没有刷新车机桌面**：面板自动安装 PlaidBox 时带的参数会跳过 UI 刷新（`--no-reload`），装完只启动了后台挂载与守护进程，车机桌面没重新加载，所以用户看不到「应用商店」图标；点「启用商店」时也只做了挂载启用，没有刷新桌面。
-3. 安装/删除按钮在隧道未连通时同样被静默禁用，不会给出原因。
+### 一、干净环境实测：全新电脑 + 全新车机，从零走通
 
-### 修复
-- **安装 / 删除按钮不再因「配置表离线」被禁用**：只受「正在执行中」限制；隧道未连通时点击会弹出明确提示（「隧道未连通：请先…」），不再毫无反应。
-- **安装 PlaidBox 后刷新车机桌面**：去掉 `--no-reload`，安装完成会按 P 挡安全联锁自动 `reload-ui`，车机桌面立即出现「应用商店 / PlaidBox」图标。
-- **「启用商店」后自动刷新桌面**：`sh mark-apps.sh appstore on` 在启用挂载 / 守护进程后，P 挡会自动刷新车机 UI；非 P 挡会提示「驻车后点「刷新 UI/图标」」。
-- 安装失败时日志会完整保留车机端输出（Python 下载安装脚本失败、车机连不上 plaidbox.lolis.in 等都会写在面板日志区，方便定位）。
+用发布出去的 **Windows 免 Python 压缩包** 解压到全新目录（不带任何作者本机缓存、不带 `rootssh_runtime`），车机侧模拟为**什么都没装**（没有 `/home/tesla/mark-apps.sh`、没有 `var/car-menu`、没有 PlaidBox，只有原厂四个库文件），然后按面板上的真实顺序走一遍：
 
-### 下载与安装
-| 系统 | 下载 | 说明 |
+1. 初次状态：`ready=False`，缺少 7 项（总控脚本、偏移表、4 个补丁副本、应用商店），符合新用户预期；
+2. 点「PlaidBox 应用商店 · 安装」（`mark-apps.sh install appstore.hub`）：
+   - 自动打包推送车机端脚本（1.88 MB，17 个文件）→ 写入默认 `sites.conf` → 自动从原厂文件生成 4 个补丁副本 → 安装 PlaidBox → `daemon` 就绪；
+   - 车机端执行 `install appstore.hub`：启用商店 → 同步可见功能栏 → 输出应用安装状态；
+3. 「智能召唤」补丁：`summon on` 刷入 3 处 → `status` 显示已刷入 → `off` 回退 3 处恢复原厂字节；
+4. `appstore on`：启用挂载 → P 挡自动 `reload-ui`（非 P 挡会提示驻车后刷新）；
+5. `status`：功能状态、应用状态、运行状态全部正常输出。
+
+**结论：新用户拿 v1.0.7 的包从零开始可以完整安装，不依赖作者本机任何文件。**
+
+### 二、新增「检查更新」与版本提示
+
+- 面板右上角新增 **「检查更新」** 按钮，点击即查询 GitHub 最新 Release 并给出结论（已是最新 / 有新版本）。
+- 打开面板时会**自动静默检查一次**：若发现新版本，顶部会出现横幅，写明新版本号、更新要点与「前往 GitHub 下载」按钮（GitHub API 被限流时自动回退读取 main 分支版本号，国内加 gh-proxy 镜像兜底）。
+- README 顶部新增醒目提示：**用 v1.0.5 及更早版本出现「点安装没反应」的请升级**（旧版会把安装按钮静默禁用，且 `sites.conf` 解析有 bug）。
+
+### 三、升级说明（给已经装过的朋友）
+
+- 先完全退出旧版面板，**下载并解压覆盖本版安装包**（Windows 用 `Tesla-Mark-Panel-Windows-v1.0.7.zip`，macOS 用 `Tesla-Mark-Panel-Mac-v1.0.7.dmg`）。
+- 车机端不需要重新做 U 盘触发；首次进「③ 应用与快捷开关」会自动更新车机脚本，保留你车上已有的自定义 `sites.conf`。
+- 若你之前是 v1.0.4 及更早版本，**触发命令已更新**，请重新做一次 U 盘触发（`E:REMOVE_CMD=` 那条命令以面板当前显示的为准）。
+
+### 下载
+
+| 平台 | 文件 | 用法 |
 | --- | --- | --- |
-| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.6.zip` | 解压后双击 `Tesla-Mark-Panel\\INSTALL-Windows.bat`，免装 Python / pip |
-| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.6.dmg` | 拖进「应用程序」或双击 `INSTALL-Mac.command` |
+| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.7.zip` | 解压后双击 `Tesla-Mark-Panel\\INSTALL-Windows.bat`，免装 Python / pip |
+| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.7.dmg` | 拖进「应用程序」或双击 `INSTALL-Mac.command` |
 
-> 升级后请先完全退出旧版面板再启动。若点安装后仍未出现图标：请把面板日志区的文字发出来，重点看是否有「下载 PlaidBox 安装脚本失败」或车机端 `curl` 报错（车机需要能访问 plaidbox.lolis.in，可用手机热点让车机联网后重试）。
-
----
-
-### 历史版本要点
-- **v1.0.5**：修复隧道触发命令网段/多 IP、revwatch 半开连接、僵死 holder 4 秒接管、真实 SSH 探活、Windows 防火墙一键放行；修复 `sites.conf` 引号与占位符解析、单行 5 列重排。
-- **v1.0.4**：自动部署车机端脚本、自动生成补丁副本、PlaidBox / 热点 / AllPlay 自动安装、跨固件自动重定位、车机端就绪横幅。
-- **v1.0.3**：车辆模型管理器修复、ARC 10 模型 20 款在线安装 / 删除、Windows 免 Python 整合包、隧道自动发现。
+> 仅用于自有车辆与授权安全研究，请遵守当地法律法规。
 """
 
 
