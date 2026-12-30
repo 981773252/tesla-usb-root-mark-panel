@@ -8,7 +8,7 @@ PATH=$PATH:/sbin:/usr/sbin:/usr/local/bin:/usr/bin:/bin; export PATH LC_ALL=C
 
 HOME_DIR=/home/thirdparty/apviz-models
 DATA="$HOME_DIR/data"
-BUNDLE_URL="https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.3/arc10-bundle.tar.gz"
+BUNDLE_URL="https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.8/arc10-bundle.tar.gz"
 SRC="$DATA/state/sources.json"
 
 restart_mgr() {
@@ -21,7 +21,14 @@ remove_arc10() {
   echo "[arc10] 删除已导入的 ARC 10 模型…"
   rm -rf "$DATA"/models/arc3* "$DATA"/models/arcy* \
          "$DATA"/pictures/arc3* "$DATA"/pictures/arcy* \
-         "$DATA"/arc10-models.json 2>/dev/null || true
+         "$DATA"/pictures/*.jpg 2>/dev/null || true
+  # 预览图按模型图片集哈希目录存放（pictures/<pictures_id>/），从清单里读取要删的目录
+  if [ -f "$DATA/arc10-models.json" ]; then
+    for pid in $(grep -o '"pictures_id":"[0-9a-f]*"' "$DATA/arc10-models.json" | sed 's/.*:"//; s/"//'); do
+      rm -rf "$DATA/pictures/$pid" 2>/dev/null || true
+    done
+  fi
+  rm -f "$DATA"/arc10-models.json 2>/dev/null || true
   if [ -d "$DATA/catalog" ]; then
     for f in "$DATA"/catalog/*.json; do
       [ -f "$f" ] || continue
@@ -65,7 +72,7 @@ for link in "https://github.com/arc10/ARC10_Model3_Offline" "https://github.com/
 done
 
 echo "[arc10] 安装完成："
-echo "  catalog: $(ls "$DATA"/catalog/*.json | wc -l)  模型目录: $(ls -d "$DATA"/models/arc* | wc -l)  预览图: $(ls "$DATA"/pictures/*.jpg | wc -l)"
+echo "  catalog: $(ls "$DATA"/catalog/*.json | wc -l)  模型目录: $(ls -d "$DATA"/models/arc* | wc -l)  预览图: $(find "$DATA"/pictures -name '*.jpg' 2>/dev/null | wc -l)"
 
 restart_mgr
 echo "[arc10] 完成，打开车机「车辆模型」即可看到 ARC 10 的 20 款模型"
