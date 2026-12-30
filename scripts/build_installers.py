@@ -93,10 +93,15 @@ def payload_files() -> tuple[list[Path], list[Path]]:
 
 
 def bat_bytes(path: Path) -> bytes:
-    """Windows 批处理统一 UTF-8 BOM + CRLF，避免中文系统代码页乱码。"""
-    raw = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-    if not raw.startswith(b"\xef\xbb\xbf"):
-        raw = b"\xef\xbb\xbf" + raw
+    """Windows 批处理统一 UTF-8（无 BOM）+ CRLF。
+
+    UTF-8 BOM 会让首行 @echo off 失效，导致整段脚本逐行回显；
+    首行与 chcp 65001 均为纯 ASCII，切码页后中文正常显示。
+    """
+    raw = path.read_bytes()
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    raw = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     return raw.replace(b"\n", b"\r\n")
 
 
