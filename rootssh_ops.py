@@ -43,7 +43,8 @@ def _tunnel_error() -> str:
 
 
 def _tunnel_ready() -> bool:
-    return rsk.tunnel_port_open()
+    """必须真正 SSH 通才算就绪（端口 2200 可连但车机僵死时不能当成已连通）。"""
+    return rsk.tunnel_up()
 
 
 # --------------------------------------------------------------------------- #
