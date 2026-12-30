@@ -207,6 +207,8 @@ def build_macos(zip_path: Path) -> tuple[Path, Path, Path | None]:
             if rel.startswith("scripts/") or rel in ("START-Mac.command", "INSTALL-Mac.command"):
                 target.chmod(0o755)
 
+    inject_offline_deps(contents / "Resources" / "app" / "rootssh_runtime" / "pydeps", "mac")
+
     install_cmd = DIST / "INSTALL-Mac.command"
     install_cmd.write_text(INSTALL_MAC, encoding="utf-8")
     install_cmd.chmod(0o755)
@@ -221,8 +223,9 @@ def build_macos(zip_path: Path) -> tuple[Path, Path, Path | None]:
             "2. 首次需要 Python 3.9+（python.org/downloads/macos/）。\n"
             "3. 若提示「无法打开，因为来自身份不明的开发者」：\n"
             "   在访达中右键点应用 → 打开 → 打开，一次即可。\n"
-            "4. ARC10 离线模型资源包较大，首次在网页点击导入时会自动按需下载。\n"
-            "5. 面板只监听 127.0.0.1，不联网上传数据。\n",
+            "4. 已内置 asyncssh / cryptography / cffi 依赖，反向 SSH 服务与车机隧道开箱即用，无需 pip 或联网安装。\n"
+            "5. ARC10 离线模型可在网页「⑦ 车辆模型」中一键安装或删除。\n"
+            "6. 面板只监听 127.0.0.1，不联网上传数据。\n",
             encoding="utf-8",
         )
         dmg = DIST / "Tesla-Mark-Panel-Mac.dmg"
@@ -236,8 +239,28 @@ def build_macos(zip_path: Path) -> tuple[Path, Path, Path | None]:
     return appdir, install_cmd, dmg
 
 
+OFFLINE_DEPS = DIST / "_offline_deps"
+
+
+def inject_offline_deps(target: Path, plat: str) -> int:
+    """把预下载的 asyncssh / cryptography / cffi 离线依赖注入安装包，免去 pip 与联网。"""
+    src = OFFLINE_DEPS / plat
+    if not src.is_dir():
+        return 0
+    target.mkdir(parents=True, exist_ok=True)
+    count = 0
+    for p in sorted(src.rglob("*")):
+        if not p.is_file():
+            continue
+        out = target / p.relative_to(src)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, out)
+        count += 1
+    return count
+
+
 def build_windows_bundled(zip_path: Path) -> Path | None:
-    """把官方 Windows 嵌入式 Python 一起打进 ZIP，做到「解压双击即用，无需预装 Python」。"""
+    """把官方 Windows 嵌入式 Python 与离线依赖一起打进 ZIP，做到「解压双击即用，无需预装 Python / pip」。"""
     runtime_zip = DIST / "_python_embed.zip"
     if not runtime_zip.is_file():
         return None
@@ -252,6 +275,11 @@ def build_windows_bundled(zip_path: Path) -> Path | None:
             if info.is_dir():
                 continue
             dst.writestr(PREFIX + "runtime/" + info.filename, rt.read(info))
+        deps = OFFLINE_DEPS / "win"
+        if deps.is_dir():
+            for p in sorted(deps.rglob("*")):
+                if p.is_file():
+                    dst.writestr(PREFIX + "runtime/pydeps/" + p.relative_to(deps).as_posix(), p.read_bytes())
         dst.writestr(PREFIX + "runtime/", b"")
     return out
 
