@@ -5,6 +5,7 @@ from __future__ import annotations
 import atexit
 import base64
 import codecs
+import hashlib
 import csv
 import io
 import json
@@ -12,6 +13,7 @@ import os
 import posixpath
 import re
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -447,6 +449,17 @@ def start_command(command, timeout: float = 120) -> dict:
         _cmd_jobs[job_id] = job
 
     def runner():
+        # 车机端安装类命令：先确保总控脚本 / 补丁副本 / PlaidBox 已部署到这台车
+        if _needs_car_kit(cmd):
+            try:
+                _cmd_append(job, "[车机端] 检查补丁包与应用商店…\n")
+                kit = ensure_car_kit(with_store=True)
+                for line in kit.get("logs", []):
+                    _cmd_append(job, line + "\n")
+                if not kit.get("ok") and kit.get("error"):
+                    _cmd_append(job, "[车机端] " + str(kit.get("error")) + "\n")
+            except Exception as exc:  # noqa: BLE001
+                _cmd_append(job, f"[车机端] 自动部署异常：{exc}\n")
         try:
             proc = _spawn_ssh_command(cmd)
         except Exception as exc:  # noqa: BLE001
@@ -1131,6 +1144,379 @@ def ai_write(body) -> dict:
         "ok": True, "total": len(plan), "success": ok_n, "failed": bad_n, "results": results,
         "message": f"写入完成：成功 {ok_n}，失败 {bad_n}",
     }
+
+
+# --------------------------------------------------------------------------- #
+# 车机端补丁包 / 应用商店 自动部署（新用户连通隧道后首次安装即可用）
+# --------------------------------------------------------------------------- #
+CAR_KIT_FILES = [
+    ("scripts/mark-apps.sh", "/home/tesla/mark-apps.sh", 0o755),
+    ("scripts/autorestore.sh", "/home/tesla/autorestore.sh", 0o755),
+    ("scripts/mark-models.sh", "/home/tesla/mark-models.sh", 0o755),
+    ("scripts/apviz-register.sh", "/home/tesla/patches/apviz-register.sh", 0o755),
+    ("scripts/apviz-keepalive.sh", "/home/tesla/apviz-keepalive.sh", 0o755),
+    ("scripts/apviz-parkfree.sh", "/home/tesla/apviz-parkfree.sh", 0o755),
+    ("scripts/apviz-bin-patch.sh", "/home/tesla/apviz-bin-patch.sh", 0o755),
+    ("scripts/apviz-catalog-fix.sh", "/home/tesla/apviz-catalog-fix.sh", 0o755),
+    ("scripts/arc10-install.sh", "/home/tesla/arc10-install.sh", 0o755),
+    ("scripts/build-apviz-app.sh", "/home/tesla/build-apviz-app.sh", 0o755),
+    ("assets/allplay-tesla-deploy.tar.gz", "/var/car-menu/allplay-tesla-deploy.tar.gz", 0o644),
+]
+CAR_KIT_SEED_PATCHES = [
+    ("/usr/tesla/UI/lib/libQtCarGUI.so.1.0.0", "/var/car-menu/libGUI.patch"),
+    ("/usr/tesla/UI/lib/libQtCarVAPI.so.1.0.0", "/var/car-menu/libVAPI.patch"),
+    ("/usr/tesla/UI/lib/libQtCarUtils.so.1.0.0", "/var/car-menu/libUtils.patch"),
+    ("/usr/tesla/UI/bin/QtCarServer", "/var/car-menu/QtCarServer.patch"),
+]
+CAR_KIT_MARKER = "/var/car-menu/mark-kit.version"
+PLAIDBOX_CTL = "/opt/games/usr/appstore/bin/appstore-ctl.sh"
+PLAIDBOX_INSTALL_URL = "https://plaidbox.lolis.in/install.sh"
+_kit_lock = threading.Lock()
+
+
+def _kit_sources() -> list:
+    out = []
+    for rel, dst, mode in CAR_KIT_FILES:
+        p = rsk.ROOT / rel
+        if p.is_file():
+            out.append((p, dst, mode))
+    sites = rsk.ROOT / "patches" / "sites.conf"
+    if sites.is_file():
+        out.append((sites, "/var/car-menu/mark-apps-bundle/sites.conf.default", 0o644))
+    patch_dir = rsk.ROOT / "apviz-app-patch"
+    if patch_dir.is_dir():
+        for p in sorted(patch_dir.iterdir()):
+            if p.is_file() and p.suffix in (".cpp", ".h"):
+                out.append((p, "/tmp/apviz-build/patch/" + p.name, 0o644))
+    return out
+
+
+def car_kit_version() -> str:
+    h = hashlib.sha1()
+    for p, dst, mode in _kit_sources():
+        h.update(dst.encode("utf-8") + b"\0" + oct(mode).encode("ascii") + b"\0")
+        h.update(p.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()[:16]
+
+
+def _kit_tar_bytes() -> bytes:
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=6) as tf:
+        for p, dst, mode in _kit_sources():
+            data = p.read_bytes()
+            info = tarfile.TarInfo(name=dst.lstrip("/"))
+            info.size = len(data)
+            info.mode = mode
+            info.mtime = 0
+            info.uid = 0
+            info.gid = 0
+            info.uname = ""
+            info.gname = ""
+            tf.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _kit_remote_script(ver: str) -> str:
+    chmod_list = " ".join(dst for _, dst, _ in _kit_sources() if dst.startswith("/home/tesla/") and dst.endswith(".sh"))
+    seed_lines = []
+    for src, dst in CAR_KIT_SEED_PATCHES:
+        seed_lines.append(
+            'if [ ! -s "%s" ] && [ -f "%s" ] && ! grep -q " %s " /proc/mounts 2>/dev/null; then '
+            'cp -a "%s" "%s" && echo "  + 已生成补丁副本 %s"; fi'
+            % (dst, src, src, src, dst, dst)
+        )
+    seeds = "\n".join(seed_lines)
+    return "\n".join([
+        "set -e",
+        "mkdir -p /var/car-menu/mark-apps-bundle/livecam /var/car-menu/mark-apps-bundle/wifihotspot /var/car-menu/feature-state /home/tesla/patches /tmp/apviz-build/patch /var/car-menu/sideload-icons",
+        "cat > /tmp/mark-kit.tar.gz",
+        "tar -xzf /tmp/mark-kit.tar.gz -C / || { rm -f /tmp/mark-kit.tar.gz; echo MARK_KIT_TAR_FAIL; exit 1; }",
+        "rm -f /tmp/mark-kit.tar.gz",
+        "chmod +x " + chmod_list + " 2>/dev/null || true",
+        'if [ ! -f /var/car-menu/mark-apps-bundle/sites.conf ] && [ -f /var/car-menu/mark-apps-bundle/sites.conf.default ]; then',
+        '  cp -f /var/car-menu/mark-apps-bundle/sites.conf.default /var/car-menu/mark-apps-bundle/sites.conf',
+        '  echo "  + 已写入默认 sites.conf（2026.26.200.11 偏移表）"',
+        "fi",
+        seeds,
+        "printf '%s\\n' " + rsk.shq(ver) + " > " + CAR_KIT_MARKER,
+        "sh -n /home/tesla/mark-apps.sh && echo MARK_KIT_OK",
+    ])
+
+
+def car_kit_state() -> dict:
+    """检查车机端总控脚本 / 补丁副本 / PlaidBox 是否就绪。"""
+    if not _tunnel_ready():
+        return {"ok": False, "error": _tunnel_error()}
+    script = "\n".join([
+        'echo "MARK_APPS=$([ -f /home/tesla/mark-apps.sh ] && echo 1 || echo 0)"',
+        'echo "KIT_VER=$(head -1 /var/car-menu/mark-kit.version 2>/dev/null)"',
+        'echo "SITES=$([ -f /var/car-menu/mark-apps-bundle/sites.conf ] && echo 1 || echo 0)"',
+        'echo "PATCH_GUI=$([ -s /var/car-menu/libGUI.patch ] && echo 1 || echo 0)"',
+        'echo "PATCH_VAPI=$([ -s /var/car-menu/libVAPI.patch ] && echo 1 || echo 0)"',
+        'echo "PATCH_UTILS=$([ -s /var/car-menu/libUtils.patch ] && echo 1 || echo 0)"',
+        'echo "PATCH_SERVER=$([ -s /var/car-menu/QtCarServer.patch ] && echo 1 || echo 0)"',
+        'echo "PLAIDBOX=$([ -f /opt/games/usr/appstore/bin/appstore-ctl.sh ] && echo 1 || echo 0)"',
+        'echo "MODELS_SH=$([ -f /home/tesla/mark-models.sh ] && echo 1 || echo 0)"',
+        'echo "FW=$(head -1 /etc/customer-version 2>/dev/null)"',
+    ])
+    res = rsk.run_ssh(script, timeout=15)
+    if res.get("rc") != 0 and not (res.get("stdout") or "").strip():
+        return {"ok": False, "error": "读取车机端状态失败：" + (res.get("error") or res.get("stderr") or "ssh 无响应")[:200]}
+    kv = {}
+    for line in (res.get("stdout") or "").splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            kv[k.strip()] = v.strip()
+    expected = car_kit_version()
+    patches = {
+        "libGUI": kv.get("PATCH_GUI") == "1",
+        "libVAPI": kv.get("PATCH_VAPI") == "1",
+        "libUtils": kv.get("PATCH_UTILS") == "1",
+        "QtCarServer": kv.get("PATCH_SERVER") == "1",
+    }
+    mark_apps = kv.get("MARK_APPS") == "1"
+    kit_current = mark_apps and kv.get("KIT_VER") == expected
+    plaidbox = kv.get("PLAIDBOX") == "1"
+    missing = []
+    if not mark_apps:
+        missing.append("车机总控脚本 /home/tesla/mark-apps.sh")
+    elif not kit_current:
+        missing.append("车机总控脚本版本过期（将自动更新）")
+    if kv.get("SITES") != "1":
+        missing.append("补丁偏移表 sites.conf")
+    for name, ok in patches.items():
+        if not ok:
+            missing.append("补丁副本 " + name + ".patch")
+    if not plaidbox:
+        missing.append("应用商店 PlaidBox（/opt/games/usr/appstore）")
+    return {
+        "ok": True, "tunnel": True,
+        "mark_apps": mark_apps, "kit_current": kit_current,
+        "kit_version": kv.get("KIT_VER", ""), "kit_version_expected": expected,
+        "sites": kv.get("SITES") == "1", "patches": patches,
+        "plaidbox": plaidbox, "models_sh": kv.get("MODELS_SH") == "1",
+        "firmware": kv.get("FW", ""),
+        "missing": missing,
+        "ready": bool(kit_current and plaidbox and kv.get("SITES") == "1" and all(patches.values())),
+    }
+
+
+def _download_any(urls: list, min_bytes: int = 100_000, timeout: float = 40) -> bytes | None:
+    """依次尝试直连与 GitHub 加速镜像下载，全部失败返回 None。"""
+    for url in urls:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "TeslaMarkPanel/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = resp.read()
+            if len(data) >= min_bytes:
+                return data
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def _download_plaidbox_installer() -> bytes:
+    req = urllib.request.Request(PLAIDBOX_INSTALL_URL, headers={"User-Agent": "TeslaMarkPanel/1.0"})
+    with urllib.request.urlopen(req, timeout=40) as resp:
+        data = resp.read()
+    if len(data) < 3000 or b"#!/bin/bash" not in data[:64]:
+        raise OpsError("下载到的 PlaidBox 安装脚本不完整")
+    return data
+
+
+def ensure_car_kit(force: bool = False, with_store: bool = True, timeout: float = 360) -> dict:
+    """确保车机端总控脚本、补丁副本与 PlaidBox 应用商店就绪；返回日志与最新状态。"""
+    logs = []
+    with _kit_lock:
+        st = car_kit_state()
+        if not st.get("ok"):
+            return st
+        uploaded = False
+        need_upload = (
+            force
+            or not (st.get("mark_apps") and st.get("kit_current"))
+            or not st.get("sites")
+            or not all(st.get("patches", {}).values())
+        )
+        if need_upload:
+            ver = car_kit_version()
+            data = _kit_tar_bytes()
+            logs.append(">> 部署车机端补丁包（%d KB，版本 %s）…" % (len(data) / 1024, ver))
+            up = rsk.ssh_raw(_kit_remote_script(ver), timeout=90, input_bytes=data)
+            out = (up.get("stdout") or b"").decode("utf-8", "replace")
+            err = (up.get("stderr") or b"").decode("utf-8", "replace")
+            if up.get("rc") != 0 or "MARK_KIT_OK" not in out:
+                tail = (err or out).strip()[-400:]
+                return {"ok": False, "error": "部署车机端补丁包失败：" + (tail or "ssh 返回非零"), "logs": logs}
+            for line in out.splitlines():
+                if line.strip() and line.strip() != "MARK_KIT_OK":
+                    logs.append(line)
+            logs.append("   车机端补丁包部署完成")
+            uploaded = True
+        # 固件与内置偏移表不同（或 OTA 升级后）→ 拉原厂库自动重定位
+        fw = st.get("firmware") or ""
+        if fw and not fw.startswith(CAR_KIT_FW_BASELINE):
+            fwinfo = _car_firmware()
+            if fwinfo.get("ok") and fwinfo.get("sites_fw") != fw:
+                logs.append(">> 检测到固件 " + fw + " 与内置偏移表不同，自动适配当前固件…")
+                rl = relocate_car_sites(force=False)
+                logs.extend(rl.get("logs") or [])
+                if not rl.get("ok"):
+                    logs.append("!! 固件自动适配失败：" + str(rl.get("error") or ""))
+        # WiFi 热点离线包：车机直连 GitHub 常超时，由电脑端下载后推送
+        wp = "/var/car-menu/mark-apps-bundle/wifihotspot/kaiser.wifihotspot-1.0.3.tpkg.tar.gz"
+        have = rsk.run_ssh('[ -s "%s" ] && echo HAVE || echo MISS' % wp, timeout=15)
+        if "HAVE" not in (have.get("stdout") or ""):
+            logs.append(">> 车机缺少 WiFi 热点离线包，电脑端下载并推送…")
+            raw_u = "https://raw.githubusercontent.com/KumamotoX/tesla-wifi-hotspot-plaidbox/main/dist/kaiser.wifihotspot-1.0.3.tpkg.tar.gz"
+            data = _download_any([raw_u, "https://gh-proxy.com/" + raw_u, "https://ghproxy.net/" + raw_u], min_bytes=500_000)
+            if data:
+                rsk.run_ssh("mkdir -p /var/car-menu/mark-apps-bundle/wifihotspot", timeout=15)
+                up = rsk.ssh_raw("cat > " + wp, timeout=120, input_bytes=data)
+                if up.get("rc") == 0:
+                    logs.append("   热点离线包已推送（%.1f MB）" % (len(data) / 1048576))
+                else:
+                    logs.append("!! 热点离线包推送失败")
+            else:
+                logs.append("!! 热点离线包下载失败（安装热点时车机可联网会自动再试）")
+        store_installed = False
+        if with_store and not st.get("plaidbox"):
+            logs.append(">> 车机缺少应用商店 PlaidBox，正在安装 / 激活…")
+            try:
+                inst = _download_plaidbox_installer()
+            except Exception as exc:  # noqa: BLE001
+                logs.append("!! 下载 PlaidBox 安装脚本失败：" + str(exc))
+                logs.append("   应用商店类操作暂不可用；请检查电脑网络后重试，或手动在车机执行 curl -fsSL https://plaidbox.lolis.in/install.sh | bash")
+            else:
+                up = rsk.ssh_raw("cat > /var/tmp/plaidbox_install.sh", timeout=60, input_bytes=inst)
+                if up.get("rc") != 0:
+                    logs.append("!! 上传 PlaidBox 安装脚本失败")
+                else:
+                    logs.append("   安装脚本已传入车机，执行安装（约 20~60 秒）…")
+                    run = rsk.run_ssh("bash /var/tmp/plaidbox_install.sh --no-reload 2>&1 | tail -40", timeout=timeout)
+                    tail = (run.get("stdout") or run.get("stderr") or "").strip().splitlines()
+                    for line in tail[-18:]:
+                        logs.append("   " + line[:200])
+                    store_installed = True
+        st2 = car_kit_state()
+        ok = bool(st2.get("ok") and st2.get("mark_apps") and st2.get("kit_current") and st2.get("plaidbox"))
+        if ok:
+            logs.append(">> 车机端已就绪：补丁包 + 应用商店 PlaidBox 均已安装")
+        else:
+            miss = "、".join(st2.get("missing") or []) or "未知项"
+            logs.append("!! 车机端仍未完全就绪，缺少：" + miss)
+        return {
+            "ok": ok, "uploaded": uploaded, "store_installed": store_installed,
+            "logs": logs, "state": st2,
+            "message": "车机端已就绪" if ok else ("车机端部分就绪：" + "、".join(st2.get("missing") or [])),
+        }
+
+
+
+CAR_KIT_FW_BASELINE = "feature-2026.26.200"
+CAR_KIT_STOCK_FILES = [
+    ("/usr/tesla/UI/lib/libQtCarGUI.so.1.0.0", "libQtCarGUI.so.1.0.0"),
+    ("/usr/tesla/UI/lib/libQtCarVAPI.so.1.0.0", "libQtCarVAPI.so.1.0.0"),
+    ("/usr/tesla/UI/lib/libQtCarUtils.so.1.0.0", "libQtCarUtils.so.1.0.0"),
+    ("/usr/tesla/UI/bin/QtCarServer", "QtCarServer"),
+]
+
+
+def _car_firmware() -> dict:
+    script = "\n".join([
+        'echo "FW=$(head -1 /etc/customer-version 2>/dev/null)"',
+        'echo "SITES_FW=$(head -1 /var/car-menu/sites-fw.version 2>/dev/null)"',
+        'for t in /usr/tesla/UI/lib/libQtCarGUI.so.1.0.0 /usr/tesla/UI/lib/libQtCarVAPI.so.1.0.0 /usr/tesla/UI/lib/libQtCarUtils.so.1.0.0 /usr/tesla/UI/bin/QtCarServer; do',
+        '  grep -q " $t " /proc/mounts 2>/dev/null && echo "MOUNTED=$t"',
+        "done",
+    ])
+    res = rsk.run_ssh(script, timeout=15)
+    out = {"ok": res.get("rc") == 0, "firmware": "", "sites_fw": "", "mounted": []}
+    for line in (res.get("stdout") or "").splitlines():
+        if line.startswith("FW="):
+            out["firmware"] = line[3:].strip()
+        elif line.startswith("SITES_FW="):
+            out["sites_fw"] = line[9:].strip()
+        elif line.startswith("MOUNTED="):
+            out["mounted"].append(line[8:].strip())
+    if res.get("rc") != 0:
+        out["error"] = (res.get("error") or res.get("stderr") or "ssh 无响应")[:200]
+    return out
+
+
+def relocate_car_sites(force: bool = False, timeout: float = 900) -> dict:
+    """拉取车机原厂 4 个 ELF，按原厂字节重定位补丁偏移并写回 sites.conf。"""
+    import shutil
+    import subprocess
+    import tempfile
+    if not _tunnel_ready():
+        return {"ok": False, "error": _tunnel_error()}
+    fw = _car_firmware()
+    if not fw.get("ok"):
+        return {"ok": False, "error": "读取车机固件信息失败：" + str(fw.get("error") or "")}
+    firmware = fw.get("firmware") or "unknown"
+    if fw.get("mounted") and not force:
+        return {"ok": False, "error": "检测到车机当前有补丁正在生效（bind 挂载），请先在面板把所有功能「关闭 / 删除」并重启车机后再适配当前固件"}
+    if not force and fw.get("sites_fw") == firmware:
+        return {"ok": True, "already": True, "firmware": firmware, "skipped": [],
+                "message": "当前固件已适配（" + firmware + "）"}
+    tmp = Path(tempfile.mkdtemp(prefix="tmr_reloc_"))
+    logs = []
+    try:
+        logs.append(">> 拉取车机原厂库文件（约 110 MB，首次约 30~90 秒）…")
+        for remote, name in CAR_KIT_STOCK_FILES:
+            raw = rsk.ssh_raw("cat " + rsk.shq(remote), timeout=timeout)
+            data = raw.get("stdout") or b""
+            if raw.get("rc") != 0 or len(data) < 100_000:
+                err = (raw.get("stderr") or b"").decode("utf-8", "replace").strip()
+                return {"ok": False, "error": "拉取 " + name + " 失败：" + (err[:160] or "文件不存在或为空"), "logs": logs}
+            (tmp / name).write_bytes(data)
+            logs.append("   " + name + " (" + str(round(len(data) / 1048576, 1)) + " MB)")
+        out_conf = tmp / "sites.conf"
+        logs.append(">> 按原厂字节序列重定位补丁偏移…")
+        proc = subprocess.run(
+            [sys.executable, str(rsk.ROOT / "scripts" / "relocate_patches.py"),
+             "--bins", str(tmp), "--out", str(out_conf), "--tolerant"],
+            capture_output=True, text=True, timeout=300,
+        )
+        out_txt = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        for line in out_txt.splitlines()[-40:]:
+            logs.append("   " + line[:220])
+        if proc.returncode != 0 or not out_conf.is_file():
+            return {"ok": False, "error": "重定位失败（详见日志）", "logs": logs}
+        skipped = []
+        for line in out_txt.splitlines():
+            if line.startswith("SKIPPED="):
+                skipped = [x for x in line[8:].split(",") if x]
+        conf_bytes = out_conf.read_bytes()
+        up = rsk.ssh_raw(
+            "mkdir -p /var/car-menu/mark-apps-bundle && cat > /var/car-menu/mark-apps-bundle/sites.conf",
+            timeout=60, input_bytes=conf_bytes,
+        )
+        if up.get("rc") != 0:
+            return {"ok": False, "error": "写回车机 sites.conf 失败", "logs": logs}
+        rsk.run_ssh("printf '%s\\n' " + rsk.shq(firmware) + " > /var/car-menu/sites-fw.version", timeout=15)
+        if skipped:
+            logs.append("   当前固件暂不适配的功能：" + "、".join(skipped))
+        logs.append(">> 固件适配完成：" + firmware)
+        return {"ok": True, "firmware": firmware, "skipped": skipped, "logs": logs,
+                "message": "已按当前固件重定位补丁偏移" + ("；跳过不适配功能：" + "、".join(skipped) if skipped else "")}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": "固件适配异常：" + str(exc), "logs": logs}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def _needs_car_kit(command: str) -> bool:
+    if not isinstance(command, str):
+        return False
+    tokens = (
+        "/home/tesla/mark-apps.sh", "/home/tesla/mark-models.sh", "/home/tesla/apviz-",
+        "apviz-", "/var/car-menu", "arc10-install", "install-car-bundle", "mark-apps.sh",
+    )
+    return any(t in command for t in tokens)
 
 
 def push_arc10_bundle(local_path: str) -> dict:
