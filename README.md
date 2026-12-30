@@ -88,7 +88,7 @@ Tesla-USB-Root/
 
 使用发布包时**无需 pip、无需联网安装任何库**：Windows 包已内嵌官方 Python 3.12.9 与 `asyncssh / cryptography / cffi` 离线依赖；macOS 包已内嵌 `asyncssh / cryptography / cffi`（universal2 + Python 3.9~3.15 各版本后端，含系统自带 Python 3.9.6），只需系统 Python 3.9+。
 
-- Windows：直接用 `Tesla-Mark-Panel-Windows-v1.0.3.zip`，免装 Python。
+- Windows：直接用 `Tesla-Mark-Panel-Windows-v1.0.4.zip`，免装 Python。
 - macOS：系统自带或 <https://www.python.org/downloads/macos/>；首次双击 `.app` 如被拦截，右键 → 打开 → 打开。
 
 ### 3. 一键打开
@@ -101,8 +101,8 @@ Tesla-USB-Root/
 
 | 系统              | 一键安装                                                                                      | 说明                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Windows 10 / 11（**免装 Python / pip，推荐**） | 下载 `Tesla-Mark-Panel-Windows-v1.0.3.zip`（约 16.4 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内嵌官方 Windows 嵌入式 Python 3.12.9 与 `asyncssh/cryptography/cffi` 离线依赖，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；ARC 10 模型进软件「⑦ 车辆模型」一键在线安装/删除 |
-| macOS | 打开 `Tesla-Mark-Panel-Mac-v1.0.3.dmg`（约 13 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，内置 `asyncssh/cryptography/cffi` 离线依赖（universal2，Python 3.9~3.15，含系统自带 3.9.6），双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+；ARC 10 模型同样在软件内一键在线安装/删除 |
+| Windows 10 / 11（**免装 Python / pip，推荐**） | 下载 `Tesla-Mark-Panel-Windows-v1.0.4.zip`（约 16.4 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内嵌官方 Windows 嵌入式 Python 3.12.9 与 `asyncssh/cryptography/cffi` 离线依赖，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；ARC 10 模型进软件「⑦ 车辆模型」一键在线安装/删除 |
+| macOS | 打开 `Tesla-Mark-Panel-Mac-v1.0.4.dmg`（约 13 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，内置 `asyncssh/cryptography/cffi` 离线依赖（universal2，Python 3.9~3.15，含系统自带 3.9.6），双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+；ARC 10 模型同样在软件内一键在线安装/删除 |
 
 > **Windows 打不开 / 闪退排查（v1.0.3 已修复）**：① 旧版单文件安装器需要系统 Python 3.9+，新版已内嵌官方 Python 3.12.9，无需预装；② 启动前自动清空 `PYTHONHOME` / `PYTHONPATH`，避免与已装 Python 冲突；③ 批处理统一 UTF-8 BOM，修复中文目录乱码；④ 被 SmartScreen 拦截时点「更多信息 → 仍要运行」；⑤ 启动日志在 `%TEMP%\TeslaMarkPanel-launch.log`。  
 > **关于安装包与模型安装**：安装包只含程序本体与运行环境，不含 82 MB 编译工具链、47.5 MB 模型包与大量预览图；在软件「⑦ 车辆模型」点 **「在线安装 ARC 10 模型」** 或 **「删除 ARC 10 模型」** 即可自己安装/卸载 Model 3 / Model Y 各 10 款。车机定制版「车辆模型」App 由维护端直接部署进车机应用，用户端**不需要编译工具链、不需要自行编译安装**。  
@@ -131,14 +131,14 @@ Tesla-USB-Root/
 2. 打开面板 → **① U 盘 / SSH 通道** → 选择 U 盘 → 点击「制作 Root U 盘」（Windows 会自动请求管理员权限，macOS 会要求授权磁盘）。
 3. 把 U 盘插到车机手套箱 USB 口，按面板提示在车机屏幕上触发 U 盘 Root 标记（仪表 / 中控出现 U 盘图标后拔插一次）。
 4. 车机端的 `revwatch.sh` 会反连到电脑的 `2222` 端口；面板点击「启动 SSH 隧道」后，网页端即可执行车机命令（本机 `2200` → 车机反连）。
-5. 首次部署车机端总控脚本与补丁表：
-   ```bash
-   # macOS / Linux，SSH 隧道已连通时
-   sh scripts/install-car-bundle.sh
-   # 或直连车机局域网 IP
-   sh scripts/install-car-bundle.sh 192.168.21.2 22
-   ```
-   它会把 `mark-apps.sh`、`autorestore.sh`、`mark-models.sh` 和 `patches/sites.conf` 上传到车机持久目录 `/var/car-menu/`，并打印当前真实功能状态。
+5. **车机端部署已全自动，不需要手动执行脚本**：隧道连通后，第一次点「应用与快捷开关」里的任何安装/状态按钮，或点页面上的 **「一键部署 / 修复车机端」**，面板会自动把车机端所需文件全部推送到这台车：
+   - 总控脚本 `mark-apps.sh`、`autorestore.sh`、`mark-models.sh` 及 `apviz-*` / `arc10-install.sh` 等脚本；
+   - 4 个可写补丁副本 `/var/car-menu/libGUI.patch`、`libVAPI.patch`、`libUtils.patch`、`QtCarServer.patch`（缺失时从车机原厂文件现场生成）；
+   - 补丁偏移表 `sites.conf`（已有自定义偏移表时不会覆盖）；
+   - 应用商店 **PlaidBox**（未安装时自动下载官方安装脚本到车机安装/激活）；
+   - WiFi 热点离线包、AllPlay 无线 CarPlay 部署包（由电脑端下载后推送到 `/var/car-menu/`）。
+   
+   如果车机固件与内置偏移表（`feature-2026.26.200`）不同，或 OTA 升级后，面板会自动拉取车机 4 个原厂库文件按原厂字节重定位补丁偏移（约 1~2 分钟）；也可手动点「适配当前固件（OTA 后点此）」。个别功能在当前固件找不到唯一字节会被跳过，其余功能照常可用。
 
 > 反连隧道依赖电脑与车机在同一网络（手机/家用 Wi-Fi 热点均可）；若 IP 变化，在面板「①」重新点启动即可。
 
