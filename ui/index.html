@@ -3661,12 +3661,14 @@ function rsRenderCfgSelection() {
   const setDis = (id, dis) => { const el = $(id); if (el) el.disabled = !!dis; };
   setDis("#rsCfgWriteBtn", !hasSel || offline || !!appIt);
   setDis("#rsCfgRestoreBtn", !hasSel || offline || !!appIt || !it || it.initial == null);
-  setDis("#rsCfgOnBtn", !hasSel || offline || (!!appIt && !appIt.insCmd));
-  setDis("#rsCfgOffBtn", !hasSel || offline || (!!appIt && !appIt.delCmd));
+  const appOffline = !rsTunnelUp();
+  setDis("#rsCfgOnBtn", !hasSel || (appIt ? appOffline : offline) || (!!appIt && !appIt.insCmd));
+  setDis("#rsCfgOffBtn", !hasSel || (appIt ? appOffline : offline) || (!!appIt && !appIt.delCmd));
   const onBtn = $("#rsCfgOnBtn"), offBtn = $("#rsCfgOffBtn");
   if (onBtn) onBtn.textContent = appIt ? "⬇ 安装所选" : "开启选中项";
   if (offBtn) offBtn.textContent = appIt ? "✕ 删除所选" : "关闭选中项";
-  $$('[data-action="rs-app-install"], [data-action="rs-app-remove"]').forEach((b) => { b.disabled = offline || S.rs.apps.running; });
+  // 安装/删除不要因「配置表离线」而静默禁用：只受执行中限制，隧道未通时点击会给出明确提示
+  $$('[data-action="rs-app-install"], [data-action="rs-app-remove"]').forEach((b) => { b.disabled = S.rs.apps.running; });
   setDis("#rsCfgRestoreAllBtn", offline || !c.changed || c.loading);
   setDis("#rsCfgRefreshBtn", c.loading);
   setDis("#rsCfgExportBtn", c.loading || !c.items.length);
@@ -4223,7 +4225,7 @@ function rsAppsRender() {
   }
   $$('[data-action="rs-apps-run"], [data-action="rs-app-install"], [data-action="rs-app-remove"]').forEach((b) => { b.disabled = a.running; });
   $$('[data-action="rs-app-install"], [data-action="rs-app-remove"]').forEach((b) => {
-    b.disabled = a.running || !rsTunnelUp() || !!(S.rs.cfg && S.rs.cfg.offline);
+    b.disabled = a.running;
   });
 }
 
@@ -5520,7 +5522,7 @@ function mockState() {
   }];
   return {
     ok: true,
-    app: { name: "Tesla USB Root", version: "1.0.5", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
+    app: { name: "Tesla USB Root", version: "1.0.6", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
     platform: "darwin", platform_label: "macOS · 演示数据", running_as_root: false,
     elevation: { can_write: true, method: "demo", label: "演示模式 · 模拟管理员授权" },
     fixed_in: "2026.38.5.13", tested_in: "2026.26.6.5 / 2026.26.200.11 / 2026.26.300.12",
