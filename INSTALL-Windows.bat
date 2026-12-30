@@ -44,10 +44,14 @@ echo 正在复制程序文件（含内嵌 Python 运行环境，请稍候）…
 if not exist "%DEST%" mkdir "%DEST%" >nul 2>&1
 where robocopy >nul 2>nul
 if not errorlevel 1 (
-  robocopy "%SRC%" "%DEST%" /E /COPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /XD rootssh_runtime backups >nul
-  if errorlevel 8 (
-    echo [错误] 文件复制失败（robocopy 退出码 >= 8）。
-    echo 请关闭正在运行的旧版面板，或手动把整个目录复制到：%DEST%
+  robocopy "%SRC%" "%DEST%" /E /COPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /XD rootssh_runtime backups >"%TEMP%\TeslaMarkPanel-robocopy.log" 2>&1
+  set "RC=!ERRORLEVEL!"
+  rem robocopy: 0~7 都是正常（1=成功复制了文件），只有大于等于 8 才是真实错误
+  if !RC! GEQ 8 (
+    echo [错误] 文件复制失败（robocopy 退出码 !RC!，大于等于 8 才是真实错误）。
+    echo 常见原因：旧版面板仍在运行占用文件，或目标目录无写权限。
+    echo 请先关闭所有 Tesla Mark Panel 窗口，或手动把整个程序目录复制到：%DEST%
+    echo 详细复制日志：%TEMP%\TeslaMarkPanel-robocopy.log
     pause
     exit /b 1
   )
