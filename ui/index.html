@@ -1006,7 +1006,7 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
               <button type="button" class="btn ghost" data-action="rs-stop" id="rsStopBtn">停止后台服务</button>
             </div>
             <div id="rsOpStatus" class="rs-info"></div>
-            <div class="rs-info">用法：插好专用 U 盘 → 点「一键制作 U 盘并启动 SSH」→ 把 U 盘插到车机 USB 口，等 3~10 秒再拔出 → 状态栏「车机隧道 2200：已连通」后点「进入 Root SSH」，或直接使用 ②~⑤ 页。触发命令不写死电脑 IP，且会先删除车机上残留的旧 fixip.sh（原作者/旧电脑/旧 U 盘留下的密钥不匹配文件），再自动发现电脑（ARP / 网关 / 常见热点 / 同网段扫描）下载新脚本并原子替换；换电脑、换 U 盘、换 Wi-Fi 或换网段都不会误跑旧文件；服务监听全部网卡，无需挑网卡。</div>
+            <div class="rs-info">用法：插好专用 U 盘 → 点「一键制作 U 盘并启动 SSH」→ 把 U 盘插到车机 USB 口，等 3~10 秒再拔出 → 状态栏「车机隧道 2200：已连通」后点「进入 Root SSH」，或直接使用 ②~⑤ 页。触发命令不写死电脑 IP，同步先删除车机上残留的旧 fixip.sh（原作者/旧电脑/旧 U 盘留下的密钥不匹配文件）后立即返回、不占用 udev；后台按 ARP / 网关 / 同网段 32 并发倒序扫描自动发现电脑，下载新脚本原子替换；换电脑、换 U 盘、换 Wi-Fi 或换网段都不会误跑旧文件，高位 IP 也能秒连；服务监听全部网卡，无需挑网卡。</div>
           </section>
         </div>
         <aside class="col-side">
@@ -2835,7 +2835,7 @@ function rsTriggerCmd(ip) {
   const st = rsState();
   if (st.trigger) return st.trigger;
   const port = st.http_port || 8000;
-  return String.raw`/bin/sh -c 'T=TOKEN;M=MAC;F=/home/tesla/fixip.sh;P=$F.n;C(){ curl -fsS -m1 -o $P "http://$1:${port}/fixip.sh?t=$T";};rm -f $F $P;for H in $(ip neigh|awk "/$M/{print\$1}") $(ip ro|awk "/def/{print\$3}") 172.20.10.1 192.168.137.1;do C $H&&break;done;[ -s $P ]||{ N=$(ip -4 addr|awk "/inet /{split(\$2,a,\".\");print a[1]\".\"a[2]\".\"a[3];exit}");for i in $(seq 254);do (C $N.$i)&[ $((i%8))=0 ]&&wait;done;wait;};[ -s $P ]&&mv $P $F&&sh $F'`;
+  return String.raw`/bin/sh -c 'F=/home/tesla/fixip.sh;P=$F.n;rm -f $F $P*;(T=TOKEN;M=MAC;C(){ curl -fs -m1 -o $P$1 "http://$1:${port}/fixip.sh?t=$T"&&mv $P$1 $F;};for H in $(ip neigh|awk "/$M/{print\$1}") $(ip ro|awk "/def/{print\$3}");do C $H&&break;done;[ -s $F ]||{ N=$(ip -4 addr|awk "/inet /{sub(/\.[0-9]+\/.*/,\"\",\$2);print \$2;exit}");for i in $(seq 254 -1 1);do (C $N.$i)&[ $((i%32))=0 ]&&wait;done;wait;};[ -s $F ]&&sh $F)>/dev/null 2>&1&'`;
 }
 function rsJoinPath(dir, name) {
   if (name.charAt(0) === "/") return name;
@@ -3081,7 +3081,7 @@ function rsRenderChannel() {
         (nic.private === false ? '<span class="tag amber">非 RFC1918 私网</span>' : "") +
         '<div style="margin-top:7px">触发命令（将写入 U 盘 N-2 扇区）：</div>' +
         '<div class="vcode" style="margin-top:6px"><code>' + rsH(rsTriggerCmd(nic.ip)) + '</code></div>' +
-        '<div style="margin-top:6px">自动发现模式：触发命令不写死 IP，并会先清除车机上残留的旧 fixip.sh（避免换电脑/换 U 盘后误跑旧密钥文件），再按 ARP / 默认网关 / 常见热点 / 同网段扫描自动找到本机并原子替换；HTTP:8000 与反向 SSH:2222 监听全部网卡。换 Wi-Fi、换网段、换电脑（重新制作 U 盘即可）都能连上，不必挑选网卡。</div>';
+        '<div style="margin-top:6px">自动发现模式：触发命令不写死 IP，同步先清除车机上残留的旧 fixip.sh（避免换电脑/换 U 盘后误跑旧密钥文件）后立即返回，不占用车机 udev；后台按 ARP / 默认网关 / 自身 /24 子网 32 并发倒序扫描找到本机并原子替换，高位 IP 优先命中。HTTP:8000 与反向 SSH:2222 监听全部网卡。换 Wi-Fi、换网段、换电脑（重新制作 U 盘即可）都能连上，不必挑选网卡。</div>';
     }
   }
   const dev = rsSelectedDisk();
