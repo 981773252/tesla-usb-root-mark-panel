@@ -23,7 +23,8 @@
 2. **移除易被 Defender 误报的 base64 + `-EncodedCommand` 自解压代码**：改为明文 PowerShell 下载解压，降低「Windows 已保护你的电脑 / 文件被隔离」概率。
 3. **嵌入式 Python 环境隔离**：启动前清空外部 `PYTHONHOME` / `PYTHONPATH`，设置 `PYTHONUTF8=1`，避免与已装 Python 冲突导致闪退。
 4. **批处理统一 UTF-8 BOM + CRLF**：修复中文 Windows 代码页导致的乱码与路径解析失败；安装失败写日志到 `%TEMP%\TeslaMarkPanel-launch.log`。
-5. **安装包保持精简**：不含 82 MB 编译工具链、47.5 MB 模型包与大量预览图，ARC 10 模型与车机 App 均在软件内一键安装/删除；Windows 仍内嵌官方 Python 3.12.9，不再因缺运行环境失败。
+5. **安装 / 启动前核心模块完整性校验**：检查 `car_kit.py`、`helper.py`、`rootssh_kit.py`、`rootssh_ops.py`、`usb_core.py`、`ui/index.html` 是否齐全；若只下载了 GitHub 的 Source code 源码包或解压中断，会直接提示「安装不完整，请重新下载 Windows-v1.0.3.zip 完整解压后运行 INSTALL-Windows.bat」，不再报 `ModuleNotFoundError: No module named 'car_kit'` 让人摸不着头脑。
+6. **安装包保持精简**：不含 82 MB 编译工具链、47.5 MB 模型包与大量预览图，ARC 10 模型与车机 App 均在软件内一键安装/删除；Windows 仍内嵌官方 Python 3.12.9，不再因缺运行环境失败。
 
 ### 五、下载与安装（只需下载对应系统的一个包）
 | 系统 | 下载 | 说明 |
