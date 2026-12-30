@@ -485,10 +485,10 @@ def api_rootssh_start(body: dict):
     nic, ip, err = _rootssh_nic(body.get("nic_ip"))
     if err:
         return 400, {"ok": False, "error": err}
-    res = rsk.service_start([ip], nic.get("mac", ""), bind_host=ip)
+    res = rsk.service_start([ip], nic.get("mac", ""))
     if not res.get("ok"):
         return 500, res
-    res["trigger"] = rsk.trigger_command([ip])
+    res["trigger"] = rsk.trigger_command([ip], nic.get("mac", ""))
     res["nic"] = nic
     res["status"] = rootssh_state()
     return 200, res
@@ -508,7 +508,7 @@ def api_rootssh_make_usb(body: dict):
     if err:
         return 400, {"ok": False, "error": err}
     try:
-        trigger = rsk.trigger_command([ip])
+        trigger = rsk.trigger_command([ip], nic.get("mac", ""))
     except rsk.KitError as exc:
         return 400, {"ok": False, "error": str(exc)}
     _, cmd_err = core.validate_command(trigger)
@@ -516,7 +516,7 @@ def api_rootssh_make_usb(body: dict):
         return 400, {"ok": False, "error": "触发命令不合法：" + cmd_err}
     payload, layout = core.build_payload(trigger)
 
-    started = rsk.service_start([ip], nic.get("mac", ""), bind_host=ip)
+    started = rsk.service_start([ip], nic.get("mac", ""))
     if not started.get("ok"):
         return 500, started
 
