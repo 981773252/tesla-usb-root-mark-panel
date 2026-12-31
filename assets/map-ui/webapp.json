@@ -1,0 +1,36 @@
+{
+    "tesla.mapui": {
+        "title": "分屏导航地图",
+        "url": "http://127.0.0.1:49508/?v=1.0.0",
+        "platforms": [
+            "ice",
+            "infoz",
+            "krk2e"
+        ],
+        "useBrowserDeepLink": false,
+        "allowedUrls": [
+            "^http[s]*://localhost:49508/.*",
+            "^http[s]*://127\\.0\\.0\\.1:49508/.*",
+            "^http[s]*://localhost:29941/.*",
+            "^http[s]*://127\\.0\\.0\\.1:29941/.*",
+            "^https://map\\.qq\\.com/.*"
+        ],
+        "showLoading": false,
+        "iconImage": "./icon.png",
+        "buttonImage": "",
+        "showInLauncher": true,
+        "appIconIsVisibleExpression": "{true}",
+        "allowInDrive": true,
+        "canMaximizeAppWindow": true,
+        "showAppWindowTopBar": true,
+        "appWindowDefaultOpensToMaximized": false,
+        "appWindowDefaultOpensToWindowed": true,
+        "isBackgroundMainlyDark": true,
+        "appWindowBackgroundColorDefinition": "#0b0e14 #0b0e14 #0b0e14",
+        "verticalOffsetForTopAppWindowBar": 60,
+        "allowedWithBaseConnectivity": true,
+        "zoom": {
+            "default": 0.0
+        }
+    }
+}
