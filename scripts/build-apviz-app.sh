@@ -42,7 +42,7 @@ done
 
 MM="$B/src/MCU2-Model-Manager-main"
 CP="$B/src/MCU2-CarPlay-main"
-INC="-I$MM/src -I$CP -I$R/usr/include -I$R/usr/include/freetype2"
+INC="-I$MM/src -I$CP/src -I$CP -I$R/usr/include -I$R/usr/include/freetype2"
 SRC="$MM/src/util.cpp $MM/src/zip.cpp $MM/src/source.cpp $MM/src/car.cpp $MM/src/manager.cpp $MM/src/picture.cpp $MM/src/page.cpp \
      $CP/src/common/log.cpp $CP/src/ui/canvas.cpp $MM/src/main.cpp $MM/src/window.cpp $CP/src/video/gl_program.cpp"
 echo "[apviz-build] 编译中…"
