@@ -1468,17 +1468,21 @@ def relocate_car_sites(force: bool = False, timeout: float = 900) -> dict:
     if not fw.get("ok"):
         return {"ok": False, "error": "读取车机固件信息失败：" + str(fw.get("error") or "")}
     firmware = fw.get("firmware") or "unknown"
-    if fw.get("mounted") and not force:
-        return {"ok": False, "error": "检测到车机当前有补丁正在生效（bind 挂载），请先在面板把所有功能「关闭 / 删除」并重启车机后再适配当前固件"}
+    mounted = fw.get("mounted") or []
+    logs = []
+    if mounted:
+        logs.append(">> 检测到车机补丁正在生效（bind 挂载），在独立挂载命名空间读取原厂库，不影响当前运行中的补丁")
     if not force and fw.get("sites_fw") == firmware:
         return {"ok": True, "already": True, "firmware": firmware, "skipped": [],
                 "message": "当前固件已适配（" + firmware + "）"}
     tmp = Path(tempfile.mkdtemp(prefix="tmr_reloc_"))
-    logs = []
     try:
         logs.append(">> 拉取车机原厂库文件（约 110 MB，首次约 30~90 秒）…")
+        umount_part = ("umount " + " ".join(rsk.shq(t) for t in mounted) + " 2>/dev/null; ") if mounted else ""
         for remote, name in CAR_KIT_STOCK_FILES:
-            raw = rsk.ssh_raw("cat " + rsk.shq(remote), timeout=timeout)
+            cat_cmd = ("unshare -m /bin/sh -c " + rsk.shq(umount_part + "cat " + rsk.shq(remote))
+                       if mounted else "cat " + rsk.shq(remote))
+            raw = rsk.ssh_raw(cat_cmd, timeout=timeout)
             data = raw.get("stdout") or b""
             if raw.get("rc") != 0 or len(data) < 100_000:
                 err = (raw.get("stderr") or b"").decode("utf-8", "replace").strip()
