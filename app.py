@@ -37,7 +37,7 @@ except ModuleNotFoundError as exc:
     raise SystemExit(
         "启动失败：无法导入核心模块 " + str(exc.name)
         + "。请确认程序目录完整（应含 car_kit.py / helper.py / rootssh_kit.py / "
-        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.9.zip "
+        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.10.zip "
         "完整解压后运行 INSTALL-Windows.bat；若文件确实存在，请检查 Windows "
         "安全中心是否隔离了该文件或把程序目录加入白名单。"
     )
@@ -54,7 +54,7 @@ BUNDLE_LOCK = threading.Lock()
 BUNDLE_JOBS: dict[str, dict] = {}
 APP_TOKEN_HEADER = "X-Tesla-USB-Root-Token"
 API_TOKEN = secrets.token_urlsafe(24)
-APP_VERSION = "1.0.9"
+APP_VERSION = "1.0.10"
 UPDATE_REPO = "981773252/tesla-usb-root-mark-panel"
 UPDATE_CACHE = {"at": 0.0, "data": None}
 UPDATE_LOCK = threading.Lock()
@@ -941,7 +941,7 @@ def api_ai_assist(body: dict):
 
 ASSET_RELEASE_BASE = os.environ.get(
     "TESLA_ASSET_BASE_URL",
-    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.9",
+    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.10",
 )
 ASSET_CACHE = Path(os.environ.get("TESLA_ASSET_CACHE") or (Path.home() / ".tesla-mark-panel-cache"))
 LARGE_ASSETS = {
@@ -1059,6 +1059,136 @@ def api_arc10_remove(body: dict):
     }
 
 
+# --------------------------------------------------------------------------- #
+# 远程车机屏幕：carview 抓屏（XComposite → JPEG）+ 触摸注入（evdev）
+# --------------------------------------------------------------------------- #
+CARVIEW_BIN = "/home/tesla/carview-run.sh"
+CARWAKE_BIN = "/home/tesla/carwake.sh"
+_CAR_DIRECT = {"at": 0.0, "host": ""}
+
+
+def _tailscale_exe() -> str:
+    for c in (shutil.which("tailscale"), "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+              "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"):
+        if c and Path(c).exists():
+            return c
+    return ""
+
+
+def _car_direct_host() -> str:
+    """Tailscale 直连车机的 IP：优先环境变量，其次从 tailscale status 里找在线的 tesla-car / linux 节点。"""
+    env = (os.environ.get("TESLA_CAR_SSH_HOST") or "").strip()
+    if env:
+        return env
+    now = time.monotonic()
+    if _CAR_DIRECT["host"] and now - _CAR_DIRECT["at"] < 120:
+        return _CAR_DIRECT["host"]
+    host = ""
+    exe = _tailscale_exe()
+    if exe:
+        try:
+            out = subprocess.run([exe, "status", "--json"], capture_output=True, timeout=4).stdout
+            peers = (json.loads(out.decode("utf-8", "replace")) or {}).get("Peer") or {}
+            best = None
+            for p in peers.values():
+                if not isinstance(p, dict) or not p.get("Online"):
+                    continue
+                ips = [ip for ip in (p.get("TailscaleIPs") or []) if ":" not in str(ip)]
+                if not ips:
+                    continue
+                name = (str(p.get("HostName") or "") + " " + str(p.get("DNSName") or "")).lower()
+                score = 2 if ("tesla" in name or "car" in name) else (1 if p.get("OS") == "linux" else 0)
+                if score and (best is None or score > best[0]):
+                    best = (score, ips[0])
+            if best:
+                host = best[1]
+        except Exception:  # noqa: BLE001
+            pass
+    if not host:
+        host = "100.119.94.63"
+    _CAR_DIRECT.update(at=now, host=host)
+    return host
+
+
+def _car_direct_ssh(cmd: str, timeout: float = 15) -> dict:
+    """Tailscale 直连车机（面板隧道 2200 未建立时的备用通道）。"""
+    exe = shutil.which("ssh") or "ssh"
+    host = _car_direct_host()
+    argv = [exe, "-o", "ConnectTimeout=6", "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "LogLevel=ERROR", "root@" + host, cmd]
+    try:
+        proc = subprocess.run(argv, capture_output=True, timeout=timeout)
+        return {"rc": proc.returncode, "stdout": proc.stdout or b"", "stderr": proc.stderr or b""}
+    except subprocess.TimeoutExpired:
+        return {"rc": 124, "stdout": b"", "stderr": "车机直连超时".encode("utf-8"), "error": "timeout"}
+    except Exception as exc:  # noqa: BLE001
+        return {"rc": 127, "stdout": b"", "stderr": str(exc).encode("utf-8"), "error": str(exc)}
+
+
+def _car_ssh_raw(cmd: str, timeout: float = 15) -> dict:
+    """先走面板隧道（127.0.0.1:2200），失败则用 Tailscale 直连车机重试。"""
+    raw = rsk.ssh_raw(cmd, timeout=timeout)
+    if raw.get("rc") == 0:
+        return raw
+    if rsk.tunnel_port_open():
+        # 隧道端口在监听但命令失败（多半是认证/远端问题），仍尝试直连兜底
+        pass
+    direct = _car_direct_ssh(cmd, timeout=timeout)
+    if direct.get("rc") == 0:
+        return direct
+    return raw if raw.get("rc") != 255 else direct
+
+
+def api_car_wake(body=None):
+    """点亮车机屏幕（驻车仅开空调时 QtCar 处于息屏状态）。"""
+    raw = _car_ssh_raw("sh " + CARWAKE_BIN, timeout=12)
+    ok = raw.get("rc") == 0
+    out = (raw.get("stdout") or b"").decode("utf-8", "replace").strip()
+    err = (raw.get("stderr") or b"").decode("utf-8", "replace").strip()
+    return (200 if ok else 400), {
+        "ok": ok, "rc": raw.get("rc"), "output": out[:200],
+        "error": None if ok else (raw.get("error") or err or "点亮失败")[:200],
+    }
+
+
+def api_car_screen(body=None):
+    """抓车机主屏一帧 JPEG 字节（由 do_GET 直接返回二进制）。"""
+    raw = _car_ssh_raw("export DISPLAY=:0; sh " + CARVIEW_BIN + " grab - 70 2>/dev/null", timeout=15)
+    data = raw.get("stdout") or b""
+    if raw.get("rc") == 0 and data[:2] == b"\xff\xd8":
+        return 200, data
+    err = (raw.get("stderr") or b"").decode("utf-8", "replace").strip()
+    msg = raw.get("error") or err or "车机抓屏失败（请确认车机在线且 Tailscale 已连接）"
+    return 502, {"ok": False, "error": msg[:200]}
+
+
+def api_car_tap(body: dict):
+    """点击 / 滑动车机屏幕：body {x,y} 或 {x,y,x2,y2}（车机 1920x1200 像素坐标）。"""
+    try:
+        x = int(round(float(body.get("x"))))
+        y = int(round(float(body.get("y"))))
+    except (TypeError, ValueError):
+        return 400, {"ok": False, "error": "缺少坐标 x / y"}
+    x = max(0, min(1919, x)); y = max(0, min(1199, y))
+    if body.get("x2") is not None and body.get("y2") is not None:
+        try:
+            x2 = int(round(float(body.get("x2")))); y2 = int(round(float(body.get("y2"))))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "滑动终点坐标无效"}
+        x2 = max(0, min(1919, x2)); y2 = max(0, min(1199, y2))
+        cmd = "export DISPLAY=:0; sh %s swipe %d %d %d %d /dev/input/touch" % (CARVIEW_BIN, x, y, x2, y2)
+    else:
+        cmd = "export DISPLAY=:0; sh %s tap %d %d /dev/input/touch" % (CARVIEW_BIN, x, y)
+    raw = _car_ssh_raw(cmd, timeout=10)
+    ok = raw.get("rc") == 0
+    out = ((raw.get("stdout") or b"") + (raw.get("stderr") or b"")).decode("utf-8", "replace")
+    return (200 if ok else 400), {
+        "ok": ok, "rc": raw.get("rc"), "output": out[:300],
+        "error": None if ok else (raw.get("error") or out.strip() or "车机执行失败")[:300],
+    }
+
+
 ROUTES = {
     "/api/ai-assist": api_ai_assist,
     "/api/preview": api_preview,
@@ -1099,6 +1229,8 @@ ROUTES = {
     "/api/rootssh/ai/write": api_rootssh_ai_write,
     "/api/arc10/install": api_arc10_install,
     "/api/arc10/remove": api_arc10_remove,
+    "/api/car/tap": api_car_tap,
+    "/api/car/wake": api_car_wake,
     "/api/assets/ensure": api_assets_ensure,
 }
 
@@ -1186,6 +1318,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, api_tailscale_job_status(job_id))
             elif path == "/api/rootssh/status":
                 self._json(200, {"ok": True, **rootssh_state()})
+            elif path == "/api/car/screen":
+                code, payload = api_car_screen()
+                if code == 200 and isinstance(payload, (bytes, bytearray)):
+                    self._send(200, bytes(payload), "image/jpeg")
+                else:
+                    self._json(code, payload if isinstance(payload, dict) else {"ok": False, "error": "抓屏失败"})
             elif path == "/api/rootssh/config":
                 code, obj = api_rootssh_config_dump({})
                 self._json(code, obj)
