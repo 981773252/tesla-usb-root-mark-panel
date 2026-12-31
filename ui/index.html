@@ -1173,6 +1173,13 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
           <button type="button" class="btn ghost sm" data-action="rs-app-remove" data-id="feat.wifihotspot" data-name="车机 WiFi 热点" data-cmd="sh /home/tesla/mark-apps.sh feature wifihotspot off">删除应用</button>
           <button type="button" class="btn ghost sm" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-apps.sh feature wifihotspot status">状态</button>
         </div>
+        <div class="rs-info" style="margin-top:14px;font-weight:600;color:#e3e9f3">⑧ 分屏导航地图 UI（深色分屏 · 合规腾讯地图底图）</div>
+        <div class="rs-info">复刻特斯拉分屏导航视觉：左侧车模控制栏 + 右侧暗色地图、青色路线、洋红车标、边缘渐晕与开场倾斜旋转动画。默认离线暗色示意底图可直接显示；需要真实底图时，在应用内「底图设置」填自己在腾讯位置服务开放平台申请的 Key（前端不预置任何 Key）。以标准 WebApp 注入，不碰原厂导航与 QtCar 库。</div>
+        <div class="rs-actions">
+          <button type="button" class="btn primary sm" data-action="rs-app-install" data-cmd="sh /home/tesla/map-ui-install.sh on">注入地图 UI</button>
+          <button type="button" class="btn ghost sm" data-action="rs-app-remove" data-id="mapui" data-name="分屏导航地图 UI" data-cmd="sh /home/tesla/map-ui-install.sh off">卸载地图 UI</button>
+          <button type="button" class="btn ghost sm" data-action="rs-apps-run" data-cmd="sh /home/tesla/map-ui-install.sh status">状态</button>
+        </div>
         <pre id="rsAppsOut" class="rs-terminal rs-apps-out"></pre>
         <div class="rs-info">命令经「① U 盘 / SSH 通道」在车机上执行，输出实时显示；总控脚本在 <code>/home/tesla/mark-apps.sh</code>（重启不丢）。「刷新 UI/图标」「一键刷新图标」「重启车机 UI」需车辆处于 P 挡；CarPlay 重新部署会重启 QtCar 约 20 秒，图标和配对状态可能需要重新配对。</div>
       </section>
