@@ -781,6 +781,22 @@ apv_stock(){
   printf '%s %s\n' "$APV_ORIG_LIB" "$APVA" | sha256sum -c - >/dev/null 2>&1 &&
   printf '%s %s\n' "$APV_ORIG_ZIP" "$APVZ" | sha256sum -c - >/dev/null 2>&1
 }
+apv_release_models(){
+  # 车辆模型管理器与 SR 显示增强共用 ap_visualization.zip，启用 SR 前先暂停其守护并释放模型挂载层
+  mkdir -p "$FSTATE" 2>/dev/null
+  rm -f "$FSTATE/lanesmooth.off" 2>/dev/null
+  touch "$FSTATE/lanesmooth.on" 2>/dev/null
+  [ -f /home/thirdparty/apviz-models/scripts/stop.sh ] && sh /home/thirdparty/apviz-models/scripts/stop.sh >/dev/null 2>&1
+  command -v pkill >/dev/null 2>&1 && pkill -f '/run/thirdparty/apviz-models/apviz-modelsd' 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 8 ]; do
+    awk -v t="$APVZ" -v p="/car-menu/ap_visualization.patch" \
+      '$5==t && $4!=p && $4!=p"//deleted" {f=1} END{exit !f}' /proc/self/mountinfo || return 0
+    /bin/umount "$APVZ" 2>/dev/null || return 1
+    i=$((i+1))
+  done
+  return 1
+}
 apv_hash_ok(){
   h=$(sha256sum "$1" 2>/dev/null | cut -d' ' -f1)
   for x in $2; do [ "$h" = "$x" ] && return 0; done
@@ -808,6 +824,8 @@ apv_on(){
   apv_hash_ok "$APVCZ" "$APV_ZIP_OK" || { echo "资源包哈希不符，仅适用 2026.26.200.11 INFOZ"; return 1; }
   echo "  停 apviz 并逐层卸载旧挂载（禁止 umount -l / 禁止先 mv 覆盖）"
   /sbin/sv stop apviz >/dev/null 2>&1; sleep 2
+  echo "  释放车辆模型管理器占用的 ap_visualization.zip（两者互斥，回退 SR 后自动恢复）"
+  apv_release_models || { echo "STOP：车辆模型挂载未释放，已停止，未做任何改动"; rm -f "$FSTATE/lanesmooth.on"; touch "$FSTATE/lanesmooth.off"; /sbin/sv -w 15 start apviz >/dev/null 2>&1; return 1; }
   apv_clear || { echo "STOP：旧层未清净，已停止，未做任何改动"; /sbin/sv -w 15 start apviz >/dev/null 2>&1; return 1; }
   apv_stock || { echo "STOP：清完后不是原版基线，先查清，已停止"; /sbin/sv -w 15 start apviz >/dev/null 2>&1; return 1; }
   echo "  绑定补丁（库需 remount,bind,exec）"
@@ -833,8 +851,9 @@ apv_off(){
   mkdir -p "$FSTATE"
   rm -f "$FSTATE/lanesmooth.on"
   touch "$FSTATE/lanesmooth.off"
+  [ -f /home/thirdparty/apviz-models/scripts/start.sh ] && sh /home/thirdparty/apviz-models/scripts/start.sh >/dev/null 2>&1
   /sbin/sv status apviz
-  echo ">> 已回退原版（补丁产物保留在 /var/car-menu，点「安装」可再次启用）"
+  echo ">> 已回退原版，车辆模型管理器已恢复（补丁产物保留在 /var/car-menu，点「安装」可再次启用）"
   apv_status
 }
 
