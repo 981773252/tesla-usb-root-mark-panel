@@ -1171,6 +1171,9 @@ CAR_KIT_FILES = [
     ("scripts/carview", "/home/tesla/carview", 0o755),
     ("scripts/carview-run.sh", "/home/tesla/carview-run.sh", 0o755),
     ("scripts/carwake.sh", "/home/tesla/carwake.sh", 0o755),
+    # 分屏导航地图 UI（WebApp 注入，离线资源包 + 一键安装/卸载脚本）
+    ("assets/map-ui.tar.gz", "/var/car-menu/map-ui.tar.gz", 0o644),
+    ("scripts/map-ui-install.sh", "/home/tesla/map-ui-install.sh", 0o755),
 ]
 CAR_KIT_SEED_PATCHES = [
     ("/usr/tesla/UI/lib/libQtCarGUI.so.1.0.0", "/var/car-menu/libGUI.patch"),
