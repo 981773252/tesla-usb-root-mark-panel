@@ -1157,11 +1157,20 @@ CAR_KIT_FILES = [
     ("scripts/apviz-register.sh", "/home/tesla/patches/apviz-register.sh", 0o755),
     ("scripts/apviz-keepalive.sh", "/home/tesla/apviz-keepalive.sh", 0o755),
     ("scripts/apviz-parkfree.sh", "/home/tesla/apviz-parkfree.sh", 0o755),
+    ("scripts/apviz-lock-model.sh", "/home/tesla/apviz-lock-model.sh", 0o755),
     ("scripts/apviz-bin-patch.sh", "/home/tesla/apviz-bin-patch.sh", 0o755),
     ("scripts/apviz-catalog-fix.sh", "/home/tesla/apviz-catalog-fix.sh", 0o755),
+    ("scripts/grok-persist.sh", "/home/tesla/grok-persist.sh", 0o755),
+    ("scripts/lockmodel/apviz.run", "/home/tesla/lockmodel/apviz.run", 0o755),
+    ("scripts/lockmodel/unreal-apviz.run", "/home/tesla/lockmodel/unreal-apviz.run", 0o755),
     ("scripts/arc10-install.sh", "/home/tesla/arc10-install.sh", 0o755),
     ("scripts/build-apviz-app.sh", "/home/tesla/build-apviz-app.sh", 0o755),
+    # AllPlay 双构建：200.11 用默认包，300.12 用专用 Build ID 构建（按 /etc/customer-version 自动选择）
     ("assets/allplay-tesla-deploy.tar.gz", "/var/car-menu/allplay-tesla-deploy.tar.gz", 0o644),
+    ("assets/allplay-tesla-deploy-300.12.tar.gz", "/var/car-menu/allplay-tesla-deploy-300.12.tar.gz", 0o644),
+    ("scripts/carview", "/home/tesla/carview", 0o755),
+    ("scripts/carview-run.sh", "/home/tesla/carview-run.sh", 0o755),
+    ("scripts/carwake.sh", "/home/tesla/carwake.sh", 0o755),
 ]
 CAR_KIT_SEED_PATCHES = [
     ("/usr/tesla/UI/lib/libQtCarGUI.so.1.0.0", "/var/car-menu/libGUI.patch"),
@@ -1232,7 +1241,7 @@ def _kit_remote_script(ver: str) -> str:
     seeds = "\n".join(seed_lines)
     return "\n".join([
         "set -e",
-        "mkdir -p /var/car-menu/mark-apps-bundle/livecam /var/car-menu/mark-apps-bundle/wifihotspot /var/car-menu/feature-state /home/tesla/patches /tmp/apviz-build/patch /var/car-menu/sideload-icons",
+        "mkdir -p /var/car-menu/bin /var/car-menu/mark-apps-bundle/livecam /var/car-menu/mark-apps-bundle/wifihotspot /var/car-menu/feature-state /home/tesla/patches /home/tesla/lockmodel /tmp/apviz-build/patch /var/car-menu/sideload-icons",
         "cat > /tmp/mark-kit.tar.gz",
         "tar -xzf /tmp/mark-kit.tar.gz -C / || { rm -f /tmp/mark-kit.tar.gz; echo MARK_KIT_TAR_FAIL; exit 1; }",
         "rm -f /tmp/mark-kit.tar.gz",
