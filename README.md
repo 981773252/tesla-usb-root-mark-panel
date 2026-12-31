@@ -84,13 +84,13 @@ Tesla-USB-Root/
 └─ ...
 ```
 
-> **⚠️ 老版本请务必升级（v1.0.6 / v1.0.9）**：如果你用的是 **v1.0.5 或更早** 的安装包，在面板里点「安装 / 启用应用商店」可能**完全没有反应**（旧版只要找不到车机配置表就把所有安装按钮静默禁用），并且车机端 `sites.conf` 解析有 bug 会导致「缺少副本」装不上。请重新下载最新版压缩包覆盖安装；面板右上角新增「检查更新」按钮，有新版本会自动提示。升级后首次进「③ 应用与快捷开关」会自动重新推送车机端脚本，**不会覆盖你车上的自定义偏移表**。
+> **⚠️ 老版本请务必升级（v1.0.6 / v1.0.10）**：如果你用的是 **v1.0.5 或更早** 的安装包，在面板里点「安装 / 启用应用商店」可能**完全没有反应**（旧版只要找不到车机配置表就把所有安装按钮静默禁用），并且车机端 `sites.conf` 解析有 bug 会导致「缺少副本」装不上。请重新下载最新版压缩包覆盖安装；面板右上角新增「检查更新」按钮，有新版本会自动提示。升级后首次进「③ 应用与快捷开关」会自动重新推送车机端脚本，**不会覆盖你车上的自定义偏移表**。
 
 ### 2. 依赖
 
 使用发布包时**无需 pip、无需联网安装任何库**：Windows 包已内嵌官方 Python 3.12.9 与 `asyncssh / cryptography / cffi` 离线依赖；macOS 包已内嵌 `asyncssh / cryptography / cffi`（universal2 + Python 3.9~3.15 各版本后端，含系统自带 Python 3.9.6），只需系统 Python 3.9+。
 
-- Windows：直接用 `Tesla-Mark-Panel-Windows-v1.0.9.zip`，免装 Python。
+- Windows：直接用 `Tesla-Mark-Panel-Windows-v1.0.10.zip`，免装 Python。
 - macOS：系统自带或 <https://www.python.org/downloads/macos/>；首次双击 `.app` 如被拦截，右键 → 打开 → 打开。
 
 ### 3. 一键打开
@@ -103,8 +103,8 @@ Tesla-USB-Root/
 
 | 系统              | 一键安装                                                                                      | 说明                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Windows 10 / 11（**免装 Python / pip，推荐**） | 下载 `Tesla-Mark-Panel-Windows-v1.0.9.zip`（约 16.4 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内嵌官方 Windows 嵌入式 Python 3.12.9 与 `asyncssh/cryptography/cffi` 离线依赖，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；ARC 10 模型进软件「⑦ 车辆模型」一键在线安装/删除 |
-| macOS | 打开 `Tesla-Mark-Panel-Mac-v1.0.9.dmg`（约 13 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，内置 `asyncssh/cryptography/cffi` 离线依赖（universal2，Python 3.9~3.15，含系统自带 3.9.6），双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+；ARC 10 模型同样在软件内一键在线安装/删除 |
+| Windows 10 / 11（**免装 Python / pip，推荐**） | 下载 `Tesla-Mark-Panel-Windows-v1.0.10.zip`（约 16.4 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内嵌官方 Windows 嵌入式 Python 3.12.9 与 `asyncssh/cryptography/cffi` 离线依赖，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；ARC 10 模型进软件「⑦ 车辆模型」一键在线安装/删除 |
+| macOS | 打开 `Tesla-Mark-Panel-Mac-v1.0.10.dmg`（约 13 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，内置 `asyncssh/cryptography/cffi` 离线依赖（universal2，Python 3.9~3.15，含系统自带 3.9.6），双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+；ARC 10 模型同样在软件内一键在线安装/删除 |
 
 > **Windows 打不开 / 闪退排查（v1.0.3 已修复）**：① 旧版单文件安装器需要系统 Python 3.9+，新版已内嵌官方 Python 3.12.9，无需预装；② 启动前自动清空 `PYTHONHOME` / `PYTHONPATH`，避免与已装 Python 冲突；③ 批处理统一 UTF-8 BOM，修复中文目录乱码；④ 被 SmartScreen 拦截时点「更多信息 → 仍要运行」；⑤ 启动日志在 `%TEMP%\TeslaMarkPanel-launch.log`。  
 > **关于安装包与模型安装**：安装包只含程序本体与运行环境，不含 82 MB 编译工具链、47.5 MB 模型包与大量预览图；在软件「⑦ 车辆模型」点 **「在线安装 ARC 10 模型」** 或 **「删除 ARC 10 模型」** 即可自己安装/卸载 Model 3 / Model Y 各 10 款。车机定制版「车辆模型」App 由维护端直接部署进车机应用，用户端**不需要编译工具链、不需要自行编译安装**。  
@@ -223,6 +223,10 @@ Tesla-USB-Root/
 - **重启后开关丢失**：补丁字节与离线包存在 `/var/car-menu` 持久目录，`autorestore.sh` 会恢复 bind 挂载与动态值；`feature-state/*.off` 标记会尊重你的「已删除」选择。
 - **AP 未就绪 (`AP_IFACE_FAILED`)**：热点 App 的安装 / 图标与该车的 `wlan0/phy80211` 是否暴露有关，后者是无线驱动层限制，与安装删除链路无关。
 - **安装 / 删除需重启车机 UI**：黑屏约 10 秒，请在 **P 挡** 操作；字节已是目标状态时不会重启。
+- **AllPlay 打开空白 / 300.12 上装了没用**：面板现同时带 200.11 与 300.12 两套 AllPlay 构建（仅 Build ID 不同），按车机固件自动选用；200.11 的空白问题已用上游最新源码修复。升级后重新点一次「AllPlay → 部署开启」。
+- **开启 Grok 后 Box 商店 / 网页应用全打不开**：旧版把 `car-assist.vars` 用 `mount --bind` 挂进 `/etc/sandbox.d/vars`，PlaidBox 同步沙箱配置时 `rm -rf` 遇到挂载点报 EBUSY 并中止，把其余 260+ 个配置文件全删了，chromium 找不到 profile 循环崩溃。新版 `grok-persist.sh` / `autorestore.sh` 已改为**拷贝覆盖**并自动卸载遗留挂载；如已中招，执行 `umount -l /etc/sandbox.d/vars/car-assist.vars; bash /opt/games/usr/appstore/bin/appstore-ctl.sh sync` 即可恢复（面板推送脚本后也会自动处理）。
+- **车辆模型一换档 / 倒车就变回原厂车模**：新增 `apviz-lock-model.sh`（锁 Godot apviz 常驻，不再切回 `unreal-apviz`），由保活守护与 `autorestore` 自动维护；SR 显示增强模式下不再拉起车模守护，避免两者争用 `ap_visualization.zip`。
+- **车辆模型管理器（定制编译版）被字节补丁写坏**：`apviz-bin-patch.sh` 检测到带车型选择栏的定制版会跳过字节补丁并同步运行目录，重复执行幂等。
 
 ---
 
@@ -232,6 +236,9 @@ Tesla-USB-Root/
 scripts/mark-apps.sh          车机端总控（补丁引擎、应用装删、状态判定）
 scripts/autorestore.sh        车机重启恢复脚本
 scripts/mark-models.sh        车辆模型管理器脚本
+scripts/apviz-lock-model.sh   换档 / 倒车锁定自定义车模（由保活与 autorestore 自动调用）
+scripts/grok-persist.sh       Grok 网关持久化（拷贝 sandbox-car-assist.vars，不再 bind 挂载）
+assets/allplay-tesla-deploy*.tar.gz  AllPlay 部署包（默认 200.11 + 300.12 专用）
 scripts/install-car-bundle.sh 电脑 → 车机一键部署脚本
 scripts/relocate_patches.py   跨固件补丁偏移重定位器
 patches/sites.conf            已验证补丁字节表（INFOZ 2026.26.200.11）
