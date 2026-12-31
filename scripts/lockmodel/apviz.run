@@ -1,0 +1,56 @@
+#!/bin/sh
+
+exec 2>&1
+sv start x || exit 1
+sv start dbus || exit 1
+sv start escalator || exit 1
+. /etc/tesla.env
+. /etc/RunQtCar.vars
+. /etc/Security.vars
+export PIDFILE=/run/service/apviz/apviz.pid
+KillOrphanedMinijailProcess godot $PIDFILE
+logger -t apviz "starting apviz"
+/sbin/create_user_home.sh godot -- .Tesla/data || exit 1
+if [ -n "$(find /home/tesla/.crashlogs* -mindepth 1 -maxdepth 1 -iname 'godot-crash-*' -mmin -3 -print -quit)" ]; then
+    echo "Deleting mesa shader cache"; rm -rf /home/godot/.cache/mesa_shader_cache*;
+fi
+export HOME=/home/godot
+if [ "$UI_VEHICLE" = "Coriander" ] || [ "$UI_VEHICLE" = "SemiTruck" ] || [ "$UI_PLATFORM" = "SX" ]; then
+    export DISPLAY=:0.1;
+else
+    export DISPLAY=:0;
+fi
+GLINITRES="1300x940"
+if [ "$UI_VEHICLE" = "Coriander" ]; then
+    GLINITRES="2400x900";
+else
+    if [ "$UI_PLATFORM" = "M3" ]; then
+        GLINITRES="740x1100";
+    else
+        if [ "$UI_PLATFORM" = "SX" ]; then
+            GLINITRES="900x720";
+        fi;
+    fi;
+fi
+if [ "$UI_TARGET" = "ICE" ]; then
+    export vblank_mode=0;
+fi
+GLMSAA_OPT="0"
+if [ "$UI_VEHICLE" = "Cybercab" ]; then
+    GLMSAA_OPT="4";
+else
+    if [ "$UI_TARGET" = "INFOZ" ]; then
+        if [ "$UI_VEHICLE" = "Cybertruck" ]; then
+            GLMSAA_OPT="4";
+        else
+            GLMSAA_OPT="2";
+        fi;
+    fi;
+fi
+echo "Using MSAA x$GLMSAA_OPT"
+CreateMemoryCgroup "apviz-mem" "600M" "1200M"
+EnterMemoryCgroup "apviz-mem"
+CreateFreezerCgroup "apviz"
+EnterFreezerCgroup "apviz"
+exec nice -n -9 minijail0 -T static -u godot -g godot -G --kafel -S /etc/kafel/godot.kafel -f $PIDFILE /usr/bin/godot --main-pack /usr/tesla/UI/assets/ap_visualization.zip --resolution "$GLINITRES" --app /usr/tesla/UI/lib/libApVizGodot.so --audio-driver Dummy --video-driver GLES2 --glmsaa "$GLMSAA_OPT" --offscreen "$CIDIPOPT"
+
