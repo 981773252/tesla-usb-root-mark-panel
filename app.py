@@ -1213,6 +1213,7 @@ ROUTES = {
     "/api/rootssh/config/export": api_rootssh_config_export,
     "/api/rootssh/config/probe": api_rootssh_config_probe,
     "/api/rootssh/firewall/allow": api_rootssh_firewall_allow,
+    "/api/rootssh/car-kit/state": api_rootssh_car_kit_state,
     "/api/rootssh/car-kit/deploy": api_rootssh_car_kit_deploy,
     "/api/rootssh/car-kit/relocate": api_rootssh_car_kit_relocate,
     "/api/rootssh/exec": api_rootssh_exec,
