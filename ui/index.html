@@ -1331,7 +1331,7 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
         <pre class="rs-terminal rs-apps-out" style="margin-top:10px"></pre>
         <div class="rs-info" style="margin:10px 0 0">
           点「Model 3 车型选择 / Model Y 车型选择」会同步写入车机，重启 UI 后保持；车机「车辆模型」按所选车型分类，适配的可勾选，不适配的标注「不适配」且按钮禁用（不可选就是不可选）。
-          <b>SR 显示增强与自定义模型共用同一个 ap_visualization.zip 挂载，二者互斥</b>，切模型前先回退 SR 增强。
+          <b>SR 显示增强与自定义模型共用同一个 ap_visualization.zip 挂载，二者互斥</b>：启用 SR 时会自动释放模型挂载并暂停车辆模型管理器，回退 SR 后自动恢复模型管理器。
         </div>
       </section>
     </div>
