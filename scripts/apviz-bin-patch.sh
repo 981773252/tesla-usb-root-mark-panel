@@ -20,6 +20,21 @@ BAK="$MM/bin/apviz-modelsd.factory"
 TMP="$MM/bin/apviz-modelsd.patched"
 
 [ -f "$BIN" ] || { echo "[apviz-bin-patch] 找不到 $BIN（模型管理器未安装）" >&2; exit 1; }
+
+# 已经是带「特斯拉 Model Y / 特斯拉 Model 3」车型选择栏的定制编译版：
+# 编译版二进制布局与原厂不同，偏移补丁会写坏程序，这里直接跳过（也无需再改卡片文案）。
+if grep -aq "特斯拉 Model 3" "$BIN" 2>/dev/null; then
+  echo "[apviz-bin-patch] 当前已是带车型选择栏的定制版，跳过字节补丁"
+  RUN_BIN="$RUN/apviz-modelsd"
+  if [ -f "$RUN_BIN" ] && ! cmp -s "$BIN" "$RUN_BIN" 2>/dev/null; then
+    WAS_UP=0; pidof apviz-modelsd >/dev/null 2>&1 && WAS_UP=1
+    [ "$WAS_UP" = 1 ] && [ -f "$MM/scripts/stop.sh" ] && sh "$MM/scripts/stop.sh" >/dev/null 2>&1 || true
+    cp -f "$BIN" "$RUN_BIN"
+    [ "$WAS_UP" = 1 ] && [ -f "$MM/scripts/start.sh" ] && sh "$MM/scripts/start.sh" >/dev/null 2>&1 || true
+  fi
+  exit 0
+fi
+
 if [ ! -f "$BAK" ]; then
   cp -a "$BIN" "$BAK"
 fi
