@@ -5,7 +5,13 @@
 CTL=/opt/games/usr/appstore/bin/appstore-ctl.sh
 GEST=/opt/games/usr/appstore/bin/hongguo-gestures.sh
 HB=/home/tesla/ai-highbeam.sh
-TAR=/var/car-menu/allplay-tesla-deploy.tar.gz
+allplay_tar(){
+  case "$(cat /etc/customer-version 2>/dev/null)" in
+    *300.12*) [ -f /var/car-menu/allplay-tesla-deploy-300.12.tar.gz ] && { echo /var/car-menu/allplay-tesla-deploy-300.12.tar.gz; return; } ;;
+  esac
+  echo /var/car-menu/allplay-tesla-deploy.tar.gz
+}
+TAR=$(allplay_tar)
 AP=/tmp/allplay-tesla
 WEBAPPS=/usr/tesla/UI/assets/web-apps
 SRC=/opt/games/usr/appstore/webapps
@@ -248,7 +254,7 @@ setall(){ setprot "$1" "$2"; sdv "$1" "$2"; }
 dv(){ dbus-send --system --print-reply=literal --dest=com.tesla.Debug /Debug com.tesla.Debug.get_data_value string:"$1" 2>/dev/null | tail -1 | tr -d ' \r\n'; }
 yesno(){ [ "$1" = "true" ] && echo ON || echo OFF; }
 appstore_up(){ pgrep -f appstore-daemon >/dev/null 2>&1; }
-carplay_up(){ pgrep -f carplay-supervisor >/dev/null 2>&1; }
+carplay_up(){ pgrep -f 'allplay-rootd|carplay-supervisor' >/dev/null 2>&1; }
 
 status_one(){
   g="$1"
