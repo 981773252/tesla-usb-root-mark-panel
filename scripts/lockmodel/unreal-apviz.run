@@ -1,0 +1,9 @@
+#!/bin/bash
+# [apviz-lock-model] keep Godot apviz (custom car model) always on; never switch to Unreal on gear change
+exec 2>&1
+sv start x || exit 1
+sv start dbus || exit 1
+sv start escalator || exit 1
+logger -t "unreal-apviz" -- "[lockmodel] keep Godot apviz, skip Unreal"
+sv status apviz 2>/dev/null | grep -q "^run:" || sv start apviz >/dev/null 2>&1 || true
+exec sleep 2147483647
