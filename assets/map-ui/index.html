@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>分屏导航地图 UI</title>
+<style>
+:root{
+  --bg:#0b0e14; --panel:#121721; --panel2:#171e2a; --line:#263142;
+  --text:#e8eef8; --muted:#8b9ab2; --cyan:#26e0d2; --magenta:#ff3e8a; --amber:#f7c65a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif}
+#app{display:flex;flex-direction:column;width:100vw;height:100vh}
+/* ---------- 顶栏 ---------- */
+.topbar{height:clamp(38px,4.6vh,58px);flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;
+  padding:0 clamp(12px,1.6vw,28px);background:linear-gradient(180deg,#141a25,#0d1118);border-bottom:1px solid var(--line);
+  font-size:clamp(11px,1.05vw,15px);letter-spacing:.02em;z-index:20}
+.topbar .seg{display:flex;align-items:center;gap:clamp(8px,1vw,18px)}
+.prnd{display:flex;gap:4px;background:#0a0d13;border:1px solid var(--line);border-radius:9px;padding:3px 6px}
+.prnd b{width:clamp(18px,1.7vw,24px);height:clamp(18px,1.7vw,24px);display:grid;place-items:center;border-radius:6px;
+  color:var(--muted);font-size:clamp(10px,.9vw,13px)}
+.prnd b.on{background:var(--cyan);color:#062021;font-weight:800}
+.battery{display:flex;align-items:center;gap:6px}
+.batt{width:clamp(26px,2.4vw,38px);height:clamp(12px,1.1vw,16px);border:1.5px solid var(--text);border-radius:3px;padding:2px;position:relative}
+.batt:after{content:"";position:absolute;right:-4px;top:3px;width:3px;height:5px;background:var(--text);border-radius:0 2px 2px 0}
+.batt i{display:block;height:100%;width:82%;background:var(--cyan);border-radius:1px}
+.topbar .temp{color:var(--muted)}
+.topbar .srs{color:var(--amber);font-size:clamp(9px,.8vw,12px)}
+/* ---------- 主体 ---------- */
+.main{flex:1 1 auto;display:flex;min-height:0;position:relative}
+/* 左侧车辆控制栏 */
+.sidebar{width:clamp(280px,32.3vw,620px);flex:0 0 auto;background:linear-gradient(160deg,#131925,#0d121b);
+  border-right:1px solid var(--line);display:flex;min-height:0;position:relative;z-index:12}
+.rail{width:clamp(42px,4.2vw,70px);flex:0 0 auto;display:flex;flex-direction:column;align-items:center;
+  gap:clamp(8px,1.1vh,16px);padding:clamp(10px,1.6vh,22px) 0;background:#0b0f17;border-right:1px solid var(--line)}
+.rail button{width:clamp(30px,2.6vw,44px);height:clamp(30px,2.6vw,44px);border-radius:12px;border:1px solid transparent;
+  background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:.2s}
+.rail button:hover,.rail button.active{background:#1b2534;border-color:#2d3d54;color:var(--cyan)}
+.rail svg{width:55%;height:55%;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ctrl{flex:1 1 auto;display:flex;flex-direction:column;padding:clamp(10px,1.6vh,24px) clamp(10px,1.2vw,22px);min-height:0}
+.ctrl h1{margin:0 0 2px;font-size:clamp(13px,1.2vw,19px);font-weight:600}
+.ctrl .sub{font-size:clamp(9px,.8vw,12px);color:var(--muted);margin-bottom:clamp(8px,1.4vh,20px)}
+.carzone{flex:1 1 auto;display:flex;align-items:center;justify-content:center;position:relative;min-height:0}
+.carzone svg{width:min(78%,260px);height:auto;filter:drop-shadow(0 14px 34px rgba(0,0,0,.65))}
+.frunk,.trunk{position:absolute;left:50%;transform:translateX(-50%);font-size:clamp(9px,.75vw,11px);
+  color:var(--muted);background:#0c111a;border:1px solid var(--line);padding:3px 9px;border-radius:20px;white-space:nowrap}
+.frunk{top:4%}.trunk{bottom:4%}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(5px,.6vw,10px);margin-top:clamp(8px,1.2vh,18px)}
+.quick button{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;
+  padding:clamp(6px,.9vh,12px) 4px;font-size:clamp(9px,.8vw,12px);cursor:pointer;transition:.2s}
+.quick button:hover{border-color:var(--cyan);color:var(--cyan)}
+/* 右侧地图区 */
+.mapwrap{flex:1 1 auto;position:relative;overflow:hidden;min-width:0;background:#0c1018}
+.mapstage{position:absolute;inset:0;transform-origin:55% 60%;transition:transform 1.8s cubic-bezier(.2,.8,.2,1)}
+.mapstage.intro{transform:perspective(1400px) rotateX(14deg) rotateZ(-8deg) scale(1.12)}
+.mapstage.normal{transform:none}
+#map{position:absolute;inset:0;width:100%;height:100%}
+.fallback{position:absolute;inset:0;width:100%;height:100%;display:block;background:#0e1520}
+.vignette{position:absolute;inset:0;pointer-events:none;z-index:4;
+  background:radial-gradient(ellipse at 52% 50%,rgba(0,0,0,0) 42%,rgba(0,0,0,.45) 76%,rgba(0,0,0,.92) 100%)}
+.routehud{position:absolute;left:clamp(12px,1.4vw,24px);top:clamp(12px,1.4vh,22px);z-index:8;
+  background:rgba(11,15,23,.82);border:1px solid var(--line);border-radius:12px;padding:clamp(7px,1vh,12px) clamp(10px,1vw,16px);
+  backdrop-filter:blur(8px);font-size:clamp(10px,.85vw,13px)}
+.routehud .eta{font-size:clamp(15px,1.5vw,22px);font-weight:700;color:var(--cyan)}
+.routehud .dest{color:var(--muted);margin-top:2px}
+.maptools{position:absolute;right:clamp(12px,1.4vw,24px);top:clamp(12px,1.4vh,22px);z-index:9;display:flex;gap:8px}
+.maptools button{background:rgba(11,15,23,.85);border:1px solid var(--line);color:var(--text);border-radius:10px;
+  padding:clamp(5px,.7vh,9px) clamp(8px,.8vw,13px);font-size:clamp(10px,.8vw,12px);cursor:pointer;backdrop-filter:blur(8px)}
+.maptools button:hover{border-color:var(--cyan);color:var(--cyan)}
+/* 车标动画层（降级底图模式） */
+#carMarker{position:absolute;z-index:6;pointer-events:none;transform:translate(-50%,-50%);transition:left 1s linear,top 1s linear;
+  filter:drop-shadow(0 0 12px rgba(38,224,210,.75))}
+#carMarker svg{width:clamp(22px,2.2vw,34px);height:clamp(22px,2.2vw,34px)}
+/* 底栏 Dock */
+.dock{height:clamp(40px,5vh,66px);flex:0 0 auto;display:flex;align-items:center;justify-content:center;gap:clamp(10px,1.4vw,24px);
+  background:linear-gradient(0deg,#0b0f16,#111722);border-top:1px solid var(--line);z-index:20}
+.dock button{background:none;border:0;color:var(--muted);font-size:clamp(10px,.85vw,13px);cursor:pointer;padding:6px 10px;border-radius:8px}
+.dock button.active,.dock button:hover{color:var(--cyan);background:#182231}
+/* 设置弹窗 */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;z-index:100}
+.modal.show{display:flex}
+.modal .box{width:min(440px,90vw);background:#141b27;border:1px solid var(--line);border-radius:16px;padding:22px}
+.modal h2{margin:0 0 8px;font-size:16px}
+.modal p{margin:0 0 14px;color:var(--muted);font-size:12px;line-height:1.7}
+.modal input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0b0f17;color:var(--text);font-size:13px}
+.modal .row{display:flex;gap:8px;margin-top:14px;justify-content:flex-end}
+.modal .row button{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:#1b2534;color:var(--text);cursor:pointer;font-size:12px}
+.modal .row button.primary{background:var(--cyan);border-color:var(--cyan);color:#062021;font-weight:700}
+</style>
+<!-- 合规底图：腾讯地图 GL JS 代理模式（前端零 key；占位符由运行环境注入） -->
+<script type="text/javascript">
+window._TMapSecurityConfig = {
+  serviceHost: 'http://127.0.0.1:__WB_HTTP_PORT__/_TMapService/_wbt/__WB_TMAP_SECRET__',
+};
+</script>
+</head>
+<body>
+<div id="app">
+  <div class="topbar">
+    <div class="seg">
+      <div class="prnd"><b>P</b><b class="on">R</b><b>N</b><b>D</b></div>
+      <span class="temp">21.5°C</span>
+    </div>
+    <div class="seg">
+      <div class="battery"><span>82%</span><span class="batt"><i></i></span><span>412 km</span></div>
+    </div>
+    <div class="seg">
+      <span id="clock">--:--</span>
+      <span class="srs">● 安全气囊已就绪</span>
+    </div>
+  </div>
+
+  <div class="main">
+    <aside class="sidebar">
+      <div class="rail">
+        <button class="active" title="导航"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg></button>
+        <button title="媒体"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg></button>
+        <button title="空调"><svg viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></svg></button>
+        <button title="车辆"><svg viewBox="0 0 24 24"><path d="M5 17h14l-1-6H6z"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/></svg></button>
+        <button title="应用"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg></button>
+      </div>
+      <div class="ctrl">
+        <h1>导航 · 分屏视图</h1>
+        <div class="sub">SR 显示增强 · 车道平滑</div>
+        <div class="carzone">
+          <span class="frunk">前备箱 · 已关闭</span>
+          <svg viewBox="0 0 160 300" aria-label="车辆俯视图">
+            <defs>
+              <linearGradient id="carG" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#3a4658"/><stop offset=".5" stop-color="#1e2735"/><stop offset="1" stop-color="#0f141d"/>
+              </linearGradient>
+              <linearGradient id="glassG" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#0c1624"/><stop offset="1" stop-color="#1b3247"/>
+              </linearGradient>
+            </defs>
+            <rect x="26" y="10" width="108" height="280" rx="42" fill="url(#carG)" stroke="#5a6b82" stroke-width="2"/>
+            <path d="M44 78 C44 48 116 48 116 78 L112 126 H48 Z" fill="url(#glassG)" stroke="#3a526b" stroke-width="1.5"/>
+            <path d="M48 176 H112 L116 226 C116 252 44 252 44 226 Z" fill="url(#glassG)" stroke="#3a526b" stroke-width="1.5"/>
+            <path d="M26 106 H14 V150 H26 M134 106 H146 V150 H134" fill="#1a2230" stroke="#5a6b82" stroke-width="1.5"/>
+            <line x1="80" y1="10" x2="80" y2="290" stroke="#263140" stroke-width="1" stroke-dasharray="4 6"/>
+          </svg>
+          <span class="trunk">后备箱 · 已关闭</span>
+        </div>
+        <div class="quick">
+          <button>空调 21.5°</button><button>座椅加热</button><button>锁车</button>
+          <button>前备箱</button><button>后备箱</button><button>充电盖</button>
+        </div>
+      </div>
+    </aside>
+
+    <section class="mapwrap">
+      <div class="mapstage intro" id="stage">
+        <svg class="fallback" id="fallback" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice">
+          <rect width="1200" height="900" fill="#0e1520"/>
+          <g stroke="#1b2635" stroke-width="2" fill="none">
+            <path d="M0 150 H1200 M0 330 H1200 M0 520 H1200 M0 710 H1200"/>
+            <path d="M180 0 V900 M430 0 V900 M700 0 V900 M960 0 V900"/>
+            <path d="M0 80 L1200 820 M0 780 L1200 120" stroke="#16202d" stroke-width="14"/>
+          </g>
+          <g stroke="#243449" stroke-width="7" fill="none" stroke-linecap="round">
+            <path d="M-40 610 L260 610 L430 520 L700 520 L960 330 L1240 330"/>
+            <path d="M180 -20 V920 M700 -20 V920"/>
+          </g>
+          <g fill="#1d2a3a" opacity=".75">
+            <rect x="220" y="180" width="170" height="110" rx="6"/>
+            <rect x="480" y="180" width="180" height="110" rx="6"/>
+            <rect x="740" y="380" width="180" height="95" rx="6"/>
+            <rect x="220" y="650" width="170" height="90" rx="6"/>
+            <rect x="740" y="650" width="180" height="90" rx="6"/>
+          </g>
+          <!-- 青色规划路线（与腾讯地图模式一致） -->
+          <path id="fallbackRoute" d="M180 610 L260 610 L430 520 L700 520 L960 330" fill="none"
+                stroke="#26e0d2" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".95"/>
+          <path d="M180 610 L260 610 L430 520 L700 520 L960 330" fill="none"
+                stroke="#b8fff9" stroke-width="2" stroke-linecap="round" opacity=".7"/>
+          <circle cx="180" cy="610" r="10" fill="#0e1520" stroke="#26e0d2" stroke-width="4"/>
+          <circle cx="960" cy="330" r="12" fill="#ff3e8a"/>
+          <circle cx="960" cy="330" r="22" fill="none" stroke="#ff3e8a" stroke-width="2" opacity=".5"/>
+        </svg>
+        <div id="map"></div>
+        <div id="carMarker">
+          <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#ff3e8a" opacity=".22"/>
+            <path d="M20 6 L29 30 L20 25 L11 30 Z" fill="#ff3e8a" stroke="#fff" stroke-width="1.5"/></svg>
+        </div>
+      </div>
+      <div class="vignette"></div>
+      <div class="routehud">
+        <div class="eta">18 分钟 · 9.4 公里</div>
+        <div class="dest">目的地 · 外滩观景平台</div>
+      </div>
+      <div class="maptools">
+        <button id="btnSetting">底图设置</button>
+        <button id="btnAnim">重播动画</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="dock">
+    <button>地图</button><button class="active">导航</button><button>媒体</button><button>电话</button><button>车辆</button>
+  </div>
+</div>
+
+<div class="modal" id="settingModal">
+  <div class="box">
+    <h2>合规底图设置</h2>
+    <p>默认使用离线暗色示意底图。启用真实底图请使用腾讯地图 GL JS：在「腾讯位置服务开放平台」(lbs.qq.com) 申请 WebService/JavaScript GL Key 后填入下方，仅保存在本机浏览器；也可留空继续使用离线示意底图。</p>
+    <input id="tmapKey" type="text" placeholder="key=请到腾讯位置服务开放平台自行申请 key 并替换此占位符">
+    <div class="row">
+      <button id="btnClearKey">清除 Key</button>
+      <button id="btnCloseModal">取消</button>
+      <button class="primary" id="btnSaveKey">保存并启用</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const PORT = '__WB_HTTP_PORT__';
+  const SECRET = '__WB_TMAP_SECRET__';
+  const isProxy = PORT !== '__WB_HTTP_PORT__' && SECRET !== '__WB_TMAP_SECRET__';
+  const KEY_STORE = 'tesla_mapui_tmap_key';
+  const stage = document.getElementById('stage');
+  const fallback = document.getElementById('fallback');
+  const carMarker = document.getElementById('carMarker');
+  const mapEl = document.getElementById('map');
+
+  // 时间
+  function tick(){
+    const d = new Date();
+    document.getElementById('clock').textContent = d.toTimeString().slice(0,5);
+  }
+  tick(); setInterval(tick, 15000);
+
+  // 开场倾斜 / 旋转 / 缩放动画（复刻参考视觉）
+  function playIntro(){
+    stage.classList.remove('normal'); stage.classList.add('intro');
+    void stage.offsetWidth;
+    setTimeout(()=>{ stage.classList.remove('intro'); stage.classList.add('normal'); }, 350);
+  }
+  playIntro();
+  document.getElementById('btnAnim').addEventListener('click', playIntro);
+
+  // 沿路线车标模拟行驶（1 秒一步）
+  const routePts = [[180,610],[260,610],[430,520],[700,520],[960,330]];
+  let step = 0;
+  function moveCar(){
+    const p = routePts[step % routePts.length];
+    carMarker.style.left = (p[0]/1200*100)+'%';
+    carMarker.style.top = (p[1]/900*100)+'%';
+    step++;
+  }
+  moveCar(); setInterval(moveCar, 1000);
+
+  // 腾讯地图 GL JS（仅在代理模式或用户自备 Key 时加载）
+  let map = null, poly = null, tmapCar = null, tmapTimer = null;
+  function loadSDK(src, cb){
+    const s = document.createElement('script');
+    s.src = src; s.onload = cb; s.onerror = ()=>useFallback();
+    document.head.appendChild(s);
+  }
+  function useFallback(){
+    fallback.style.display = 'block';
+    carMarker.style.display = 'block';
+    mapEl.style.display = 'none';
+  }
+  function useTMap(){
+    fallback.style.display = 'none';
+    carMarker.style.display = 'none';
+    mapEl.style.display = 'block';
+    // GCJ-02 坐标（上海人民广场 → 外滩）
+    const pts = [
+      [31.2280,121.4730],[31.2304,121.4780],[31.2335,121.4830],
+      [31.2360,121.4870],[31.2397,121.4906]
+    ];
+    map = new TMap.Map('map', {
+      zoom: 14,
+      pitch: 45,
+      rotation: -12,
+      center: new TMap.LatLng(pts[0][0], pts[0][1]),
+      viewMode: '2D'
+    });
+    poly = new TMap.MultiPolyline({
+      map,
+      styles: { route: new TMap.PolylineStyle({ color:'#26e0d2', width:9, borderWidth:2, borderColor:'#b8fff9', lineCap:'round' }) },
+      geometries: [{ id:'route', styleId:'route', paths: pts.map(p=>new TMap.LatLng(p[0],p[1])) }]
+    });
+    const carSvg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#ff3e8a" opacity=".3"/><path d="M20 6 L29 30 L20 25 L11 30 Z" fill="#ff3e8a" stroke="#fff" stroke-width="1.5"/></svg>');
+    tmapCar = new TMap.MultiMarker({
+      map,
+      styles: { car: new TMap.MarkerStyle({ width:36, height:36, anchor:{x:18,y:18}, src:carSvg }) },
+      geometries: [{ id:'car', styleId:'car', position:new TMap.LatLng(pts[0][0],pts[0][1]) }]
+    });
+    let i = 0;
+    tmapTimer = setInterval(()=>{
+      i = (i+1) % pts.length;
+      const p = pts[i];
+      poly.setGeometries([{ id:'route', styleId:'route', paths: pts.map(x=>new TMap.LatLng(x[0],x[1])) }]);
+      tmapCar.setGeometries([{ id:'car', styleId:'car', position:new TMap.LatLng(p[0],p[1]) }]);
+      map.setCenter(new TMap.LatLng(p[0],p[1]));
+    }, 1000);
+  }
+  function initMap(){
+    if (tmapTimer) { clearInterval(tmapTimer); tmapTimer = null; }
+    if (map) { map.destroy(); map = null; }
+    const savedKey = localStorage.getItem(KEY_STORE) || '';
+    if (isProxy) {
+      // 默认场景：SDK URL 不带 key，请求经代理转发
+      loadSDK('https://map.qq.com/api/gljs?v=1.exp', ()=>{ try{ useTMap(); }catch(e){ useFallback(); } });
+    } else if (savedKey && !savedKey.includes('请到')) {
+      // 非默认场景：用户自行申请的合规 Key
+      loadSDK('https://map.qq.com/api/gljs?v=1.exp&key=' + encodeURIComponent(savedKey), ()=>{ try{ useTMap(); }catch(e){ useFallback(); } });
+    } else {
+      useFallback();
+    }
+  }
+  initMap();
+
+  // 设置弹窗
+  const modal = document.getElementById('settingModal');
+  const keyInput = document.getElementById('tmapKey');
+  keyInput.value = localStorage.getItem(KEY_STORE) || '';
+  document.getElementById('btnSetting').addEventListener('click', ()=>modal.classList.add('show'));
+  document.getElementById('btnCloseModal').addEventListener('click', ()=>modal.classList.remove('show'));
+  document.getElementById('btnSaveKey').addEventListener('click', ()=>{
+    const v = keyInput.value.trim();
+    if (v) localStorage.setItem(KEY_STORE, v); else localStorage.removeItem(KEY_STORE);
+    modal.classList.remove('show'); location.reload();
+  });
+  document.getElementById('btnClearKey').addEventListener('click', ()=>{
+    localStorage.removeItem(KEY_STORE); keyInput.value=''; modal.classList.remove('show'); location.reload();
+  });
+  modal.addEventListener('click', e=>{ if(e.target===modal) modal.classList.remove('show'); });
+})();
+</script>
+</body>
+</html>
