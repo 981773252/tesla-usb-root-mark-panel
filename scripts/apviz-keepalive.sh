@@ -34,6 +34,8 @@ keep_models(){
       log "车辆模型管理器图标丢失，已从持久备份补回"
     fi
   fi
+  # SR 显示增强模式：两者共用 ap_visualization.zip，不拉起车模守护（避免覆盖 SR）
+  if [ -f "$FSTATE/lanesmooth.on" ] && [ ! -f "$FSTATE/lanesmooth.off" ]; then return 0; fi
   # 2) 守护进程：被杀或重启 UI 后没起来则拉起
   if ! pidof apviz-modelsd >/dev/null 2>&1; then
     log "车辆模型管理器进程不在，自动拉起"
@@ -49,6 +51,7 @@ keep_models(){
 while :; do
   tick=$((tick + 1))
   sh /home/tesla/apviz-parkfree.sh
+  sh /home/tesla/apviz-lock-model.sh
   # 车辆模型管理器触摸路径修复（event1 -> 主屏触摸）
   if [ -e /dev/input/touch ] && ! grep -q " /dev/input/event1 " /proc/mounts; then mount --bind /dev/input/touch /dev/input/event1 2>/dev/null || true; fi
   keep_models
