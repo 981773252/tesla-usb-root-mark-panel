@@ -1348,6 +1348,49 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
           </div>
           <pre class="rs-terminal rs-apps-out" style="margin-top:10px"></pre>
         </div>
+
+        <div class="rs-cfg-appbox" id="rsMkEapBox" style="margin-top:12px">
+          <div class="rs-info" style="margin:0 0 8px;font-weight:600;color:#e3e9f3">◆ EAP 无模块（sdv 开关法 · 200.11 / AMD 300.12 均可用）</div>
+          <div class="rs-info" style="margin:0 0 8px">原理：非 AMD 300.12 需先在「③ 应用与快捷开关 → 功能仓库图文模块」安装「智能召唤距离」并确认挂载（配置变化不自动重启）；常驻 keepalive 每 5 秒核对写回（网关上报会回落 Basic），开机自启挂在 <code>/home/tesla/fixip.sh</code> 末尾。刻意不碰 FSD 专属开关（实测会 DAS_autopilotState=Unavailable）。与「③ 应用与快捷开关」里的 EAP 区完全同一套接口，两边状态同步显示。</div>
+          <div class="rs-eap-chips" id="rsMkEapChips">
+            <span class="tag" data-eap="eap_running">keepalive 运行中</span>
+            <span class="tag" data-eap="eap_enhanced">VAPI Enhanced</span>
+            <span class="tag" data-eap="eap_hook">开机自启</span>
+            <span class="tag" data-eap="eap_summon">召唤就绪</span>
+            <span class="tag" data-eap="eap_autopark">自动泊车</span>
+            <span class="tag amber" data-eap="eap_vapi_gaveup" style="display:none">⚠ VAPI 被抹回·已停写（防重启循环）</span>
+          </div>
+          <div class="rs-actions">
+            <button type="button" class="btn ghost sm" data-action="rs-mk-eap-status" id="rsMkEapStatusBtn">读取现状</button>
+            <button type="button" class="btn primary sm" data-action="rs-mk-eap-apply" id="rsMkEapApplyBtn">启用 EAP</button>
+            <button type="button" class="btn ghost sm" data-action="rs-mk-eap-revert" id="rsMkEapRevertBtn">停用并还原</button>
+            <span id="rsMkEapState" class="rs-info" style="margin:0"></span>
+          </div>
+          <pre id="rsMkEapOut" class="rs-terminal rs-apps-out" style="margin-top:8px;display:none"></pre>
+        </div>
+
+        <div class="rs-cfg-appbox" id="rsMkAsstBox" style="margin-top:12px">
+          <div class="rs-info" style="margin:0 0 8px;font-weight:600;color:#e3e9f3">◆ EAP 辅助 · 豆包语音控车（参考库 ⑦ 页 · 官方开关 + 本地控车桥）</div>
+          <div class="rs-info" style="margin:0 0 8px">启用 = <code>/var/etc/features/grok</code> 改名留备份（<code>car-assist</code> 变 <code>--ass=doubao</code>，DV <code>GUI_assistant=doubao</code>）+ 开 <code>speechrec</code> 特征拉起语音识别 + 补 sentry 4 个语音服务软链 + 装本地控车桥 <code>/home/thirdparty/doubao-bridge/doubao_bridge.sh</code>（CN 云端只回语音不下发车控，桥自己听 ASR 文本调车控 D-Bus 并播报）+ fixip.sh 开机自启。长按方向盘语音键 ≥650ms 唤起。与「③ 应用与快捷开关」里的豆包区同一套接口。</div>
+          <div class="rs-eap-chips" id="rsMkAsstChips">
+            <span class="tag" data-asst="assistant_doubao">豆包已启用</span>
+            <span class="tag" data-asst="speechrec">speechrec 特征</span>
+            <span class="tag" data-asst="car_assist_running">car-assist</span>
+            <span class="tag" data-asst="speechrec_running">语音识别</span>
+            <span class="tag" data-asst="wake_word_running">唤醒词</span>
+            <span class="tag" data-asst="tts_running">TTS</span>
+            <span class="tag" data-asst="sentry_links">sentry 链接</span>
+            <span class="tag" data-asst="bridge_running">控车桥</span>
+          </div>
+          <div class="rs-actions">
+            <button type="button" class="btn ghost sm" data-action="rs-mk-asst-status" id="rsMkAsstStatusBtn">读取现状</button>
+            <button type="button" class="btn primary sm" data-action="rs-mk-asst-apply" id="rsMkAsstApplyBtn">启用豆包控车</button>
+            <button type="button" class="btn ghost sm" data-action="rs-mk-asst-revert" id="rsMkAsstRevertBtn">禁用并还原 grok</button>
+            <span id="rsMkAsstState" class="rs-info" style="margin:0"></span>
+          </div>
+          <pre id="rsMkAsstOut" class="rs-terminal rs-apps-out" style="margin-top:8px;display:none"></pre>
+        </div>
+
         <div class="rs-ai-grid">
           <label class="field"><span>中转地址 <em>OpenAI 兼容 /v1</em></span><input id="rsAiBase" class="text-input" type="url" spellcheck="false" autocomplete="off" placeholder="https://你的中转/v1"></label>
           <label class="field"><span>API Key <em>只保存在本机</em></span><input id="rsAiKey" class="text-input" type="password" spellcheck="false" autocomplete="new-password" placeholder="sk-…"></label>
@@ -3500,15 +3543,21 @@ async function rsDoLvmSendCmd() {
   rsLvmRender();
 }
 
-/* ---------- EAP 无模块（sdv 开关法，移植参考库 eap_mod.py） ---------- */
+/* ---------- EAP 无模块（sdv 开关法，移植参考库 eap_mod.py）· ③ 应用页与 ⑥ Mark 优化页各一份 ---------- */
+function rsEapRoots() {
+  return ["rsEap", "rsMkEap"].map((p) => ({ chips: $("#" + p + "Chips"), out: $("#" + p + "Out"), state: $("#" + p + "State") })).filter((r) => r.chips || r.out || r.state);
+}
 function rsEapSetChips(flags) {
   const names = { eap_running: "keepalive 运行中", eap_enhanced: "VAPI Enhanced", eap_hook: "开机自启", eap_summon: "召唤就绪", eap_autopark: "自动泊车" };
-  $$("#rsEapChips [data-eap]").forEach((el) => {
-    const k = el.dataset.eap;
-    if (k === "eap_vapi_gaveup") { el.style.display = (flags && flags[k]) ? "" : "none"; return; }
-    const on = !!(flags && flags[k]);
-    el.className = "tag " + (on ? "green" : "");
-    el.textContent = (on ? "✓ " : "○ ") + (names[k] || k);
+  rsEapRoots().forEach((r) => {
+    if (!r.chips) return;
+    $$("[data-eap]", r.chips).forEach((el) => {
+      const k = el.dataset.eap;
+      if (k === "eap_vapi_gaveup") { el.style.display = (flags && flags[k]) ? "" : "none"; return; }
+      const on = !!(flags && flags[k]);
+      el.className = "tag " + (on ? "green" : "");
+      el.textContent = (on ? "✓ " : "○ ") + (names[k] || k);
+    });
   });
 }
 function rsEapFmt(res) {
@@ -3527,23 +3576,32 @@ async function rsEapStatus(silent) {
   let res = null;
   try { res = await rsApi("/api/rootssh/eap/status", {}); }
   catch (e) { res = { ok: false, msg: "请求失败：" + e }; }
-  const out = $("#rsEapOut"), st = $("#rsEapState");
-  if (res && res.ok) {
+  const okRes = !!(res && res.ok);
+  let lines = [], errText = "";
+  if (okRes) {
     rsEapSetChips(res.flags || {});
     const raw = res.raw || {}, f = res.flags || {};
-    const lines = [
+    lines = [
       "keepalive 运行中: " + (f.eap_running ? "是" : "否") + " · 已安装: " + (f.eap_installed ? "是" : "否") + (f.eap_disabled ? " · 已停用(disabled)" : ""),
       "VAPI_autopilot: " + (raw.vapi || "—") + " · VAPI_autopilotBase: " + (raw.vbase || "—"),
       "召唤就绪: " + (raw.summon || (f.eap_summon ? "true" : "false")) + " · 自动泊车: " + (raw.autopark || (f.eap_autopark ? "true" : "false")),
       "开机自启（fixip.sh）: " + (f.eap_hook ? "已写入" : "未写入"),
     ];
     if (res.msg) lines.push("⚠ " + res.msg);
-    if (silent) { if (st) st.textContent = res.msg || ""; }
-    else if (out) { out.style.display = ""; out.textContent = lines.join("\n"); }
   } else {
-    if (st) st.textContent = (res && (res.msg || res.error)) || "读取 EAP 状态失败";
-    if (!silent) { if (out) { out.style.display = ""; out.textContent = "✗ " + ((res && (res.msg || res.error)) || "读取 EAP 状态失败"); } toast((res && (res.msg || res.error)) || "读取 EAP 状态失败", "error"); }
+    errText = (res && (res.msg || res.error)) || "读取 EAP 状态失败";
   }
+  rsEapRoots().forEach((r) => {
+    const out = r.out, st = r.state;
+    if (okRes) {
+      if (silent) { if (st) st.textContent = res.msg || ""; }
+      else if (out) { out.style.display = ""; out.textContent = lines.join("\n"); }
+    } else {
+      if (st) st.textContent = errText;
+      if (!silent && out) { out.style.display = ""; out.textContent = "✗ " + errText; }
+    }
+  });
+  if (!okRes && !silent) toast(errText, "error");
   return res;
 }
 async function rsDoEap(action) {
@@ -3551,18 +3609,16 @@ async function rsDoEap(action) {
   if (S.rs.eapBusy) return;
   if (action === "status") { rsEapStatus(false); return; }
   S.rs.eapBusy = true;
-  const out = $("#rsEapOut"), st = $("#rsEapState");
   const busyText = { apply: "正在启用 EAP（写 sdv + 起 keepalive + 挂开机自启）…", revert: "正在停用 EAP 并还原…" }[action] || "执行中…";
-  if (st) st.textContent = busyText;
-  if (out) { out.style.display = ""; out.textContent = busyText + "\n"; }
-  $$('[data-action^="rs-eap-"]').forEach((b) => { b.disabled = true; });
+  rsEapRoots().forEach((r) => { if (r.state) r.state.textContent = busyText; if (r.out) { r.out.style.display = ""; r.out.textContent = busyText + "\n"; } });
+  $$('[data-action^="rs-eap-"], [data-action^="rs-mk-eap-"]').forEach((b) => { b.disabled = true; });
   let res = null;
   try { res = await rsApi("/api/rootssh/eap/" + action, {}); }
   catch (e) { res = { ok: false, msg: "请求失败：" + e }; }
   S.rs.eapBusy = false;
-  $$('[data-action^="rs-eap-"]').forEach((b) => { b.disabled = false; });
-  if (out) { out.style.display = ""; out.textContent = rsEapFmt(res); }
-  if (st) st.textContent = (res && (res.msg || res.message)) || "";
+  $$('[data-action^="rs-eap-"], [data-action^="rs-mk-eap-"]').forEach((b) => { b.disabled = false; });
+  const txt = rsEapFmt(res);
+  rsEapRoots().forEach((r) => { if (r.out) { r.out.style.display = ""; r.out.textContent = txt; } if (r.state) r.state.textContent = (res && (res.msg || res.message)) || ""; });
   toast((res && res.ok) ? ((res.msg || "EAP 操作完成")) : ((res && (res.msg || res.message)) || "EAP 操作失败"), (res && res.ok) ? "success" : "error");
   await rsEapStatus(true);
 }
@@ -3577,25 +3633,32 @@ function rsEapRevertModal() {
   renderModal();
 }
 
-/* ---------- 豆包语音控车（参考库 ⑦ 页，移植 assistant_mod.py） ---------- */
+/* ---------- 豆包语音控车（参考库 ⑦ 页，移植 assistant_mod.py）· ③ 应用页与 ⑥ Mark 优化页各一份 ---------- */
+function rsAsstRoots() {
+  return ["rsAsst", "rsMkAsst"].map((p) => ({ chips: $("#" + p + "Chips"), out: $("#" + p + "Out"), state: $("#" + p + "State") })).filter((r) => r.chips || r.out || r.state);
+}
 function rsAsstSetChips(flags) {
   const names = { assistant_doubao: "豆包已启用", speechrec: "speechrec 特征", car_assist_running: "car-assist", speechrec_running: "语音识别", wake_word_running: "唤醒词", tts_running: "TTS", sentry_links: "sentry 链接", bridge_running: "控车桥" };
-  $$("#rsAsstChips [data-asst]").forEach((el) => {
-    const k = el.dataset.asst;
-    const on = !!(flags && flags[k]);
-    el.className = "tag " + (on ? "green" : "");
-    el.textContent = (on ? "✓ " : "○ ") + (names[k] || k);
+  rsAsstRoots().forEach((r) => {
+    if (!r.chips) return;
+    $$("[data-asst]", r.chips).forEach((el) => {
+      const k = el.dataset.asst;
+      const on = !!(flags && flags[k]);
+      el.className = "tag " + (on ? "green" : "");
+      el.textContent = (on ? "✓ " : "○ ") + (names[k] || k);
+    });
   });
 }
 async function rsAsstStatus(silent) {
   let res = null;
   try { res = await rsApi("/api/rootssh/assistant/status", {}); }
   catch (e) { res = { ok: false, msg: "请求失败：" + e }; }
-  const out = $("#rsAsstOut"), st = $("#rsAsstState");
-  if (res && res.ok) {
+  const okRes = !!(res && res.ok);
+  let lines = [], errText = "";
+  if (okRes) {
     rsAsstSetChips(res.flags || {});
     const raw = res.raw || {}, f = res.flags || {};
-    const lines = [
+    lines = [
       "豆包语音控车: " + res.msg,
       "GUI_assistant=" + (raw.GUI_assistant || "—") + " · GUI_carAssistState=" + (raw.GUI_carAssistState || "—") + " · GUI_carAssistErrorCode=" + (raw.GUI_carAssistErrorCode || "—"),
       "grok 开关: " + (f.grok_on ? "在" : "已改名备份") + " · grok 备份: " + (f.grok_backup ? "有" : "无") + " · doubao 特征: " + (f.doubao_feature ? "已建" : "无"),
@@ -3603,12 +3666,20 @@ async function rsAsstStatus(silent) {
       "控车桥日志末行: " + (raw.blast || "—"),
     ];
     if (raw.GUI_carAssistState === "Error") lines.push("注：CN 云端语音会话不通，GUI_carAssistState 停在 Error/ClientDisconnected 属已知，桥走本地车控。");
-    if (silent) { if (st) st.textContent = res.msg || ""; }
-    else if (out) { out.style.display = ""; out.textContent = lines.join("\n"); }
   } else {
-    if (st) st.textContent = (res && (res.msg || res.error)) || "读取豆包语音状态失败";
-    if (!silent) { if (out) { out.style.display = ""; out.textContent = "✗ " + ((res && (res.msg || res.error)) || "读取豆包语音状态失败"); } toast((res && (res.msg || res.error)) || "读取豆包语音状态失败", "error"); }
+    errText = (res && (res.msg || res.error)) || "读取豆包语音状态失败";
   }
+  rsAsstRoots().forEach((r) => {
+    const out = r.out, st = r.state;
+    if (okRes) {
+      if (silent) { if (st) st.textContent = res.msg || ""; }
+      else if (out) { out.style.display = ""; out.textContent = lines.join("\n"); }
+    } else {
+      if (st) st.textContent = errText;
+      if (!silent && out) { out.style.display = ""; out.textContent = "✗ " + errText; }
+    }
+  });
+  if (!okRes && !silent) toast(errText, "error");
   return res;
 }
 async function rsDoAsst(action) {
@@ -3616,18 +3687,16 @@ async function rsDoAsst(action) {
   if (S.rs.asstBusy) return;
   if (action === "status") { rsAsstStatus(false); return; }
   S.rs.asstBusy = true;
-  const out = $("#rsAsstOut"), st = $("#rsAsstState");
   const busyText = { apply: "正在启用豆包控车（grok 改名留备份 + speechrec 特征 + 重启 car-assist + 装控车桥）…", revert: "正在禁用豆包控车并还原 grok…" }[action] || "执行中…";
-  if (st) st.textContent = busyText;
-  if (out) { out.style.display = ""; out.textContent = busyText + "\n"; }
-  $$('[data-action^="rs-asst-"]').forEach((b) => { b.disabled = true; });
+  rsAsstRoots().forEach((r) => { if (r.state) r.state.textContent = busyText; if (r.out) { r.out.style.display = ""; r.out.textContent = busyText + "\n"; } });
+  $$('[data-action^="rs-asst-"], [data-action^="rs-mk-asst-"]').forEach((b) => { b.disabled = true; });
   let res = null;
   try { res = await rsApi("/api/rootssh/assistant/" + action, {}); }
   catch (e) { res = { ok: false, msg: "请求失败：" + e }; }
   S.rs.asstBusy = false;
-  $$('[data-action^="rs-asst-"]').forEach((b) => { b.disabled = false; });
-  if (out) { out.style.display = ""; out.textContent = rsEapFmt(res); }
-  if (st) st.textContent = (res && (res.msg || res.message)) || "";
+  $$('[data-action^="rs-asst-"], [data-action^="rs-mk-asst-"]').forEach((b) => { b.disabled = false; });
+  const txt = rsEapFmt(res);
+  rsAsstRoots().forEach((r) => { if (r.out) { r.out.style.display = ""; r.out.textContent = txt; } if (r.state) r.state.textContent = (res && (res.msg || res.message)) || ""; });
   toast((res && res.ok) ? ((res.msg || "豆包控车操作完成")) : ((res && (res.msg || res.message)) || "豆包控车操作失败"), (res && res.ok) ? "success" : "error");
   await rsAsstStatus(true);
 }
@@ -3677,6 +3746,7 @@ function rsSetSub(sub) {
   if (sub === "cmd") { const inp = $("#rsCmdInput"); if (inp) inp.focus(); }
   if (sub === "models" && rsTunnelUp() && !S.rs.apps.running) rsAppsRun("sh /home/tesla/mark-models.sh status");
   if (sub === "apps") rsKitCheck();
+  if (sub === "ai" && rsTunnelUp()) { rsEapStatus(true); rsAsstStatus(true); }
 }
 
 /* ---------- ① 通道动作 ---------- */
@@ -5561,6 +5631,12 @@ function rsHandleAction(action, el) {
     case "rs-asst-status": rsDoAsst("status"); return true;
     case "rs-asst-apply": rsDoAsst("apply"); return true;
     case "rs-asst-revert": rsAsstRevertModal(); return true;
+    case "rs-mk-eap-status": rsDoEap("status"); return true;
+    case "rs-mk-eap-apply": rsDoEap("apply"); return true;
+    case "rs-mk-eap-revert": rsEapRevertModal(); return true;
+    case "rs-mk-asst-status": rsDoAsst("status"); return true;
+    case "rs-mk-asst-apply": rsDoAsst("apply"); return true;
+    case "rs-mk-asst-revert": rsAsstRevertModal(); return true;
     case "rs-start": rsDoStart(); return true;
     case "rs-connect": rsDoConnect(); return true;
     case "rs-stop": rsDoStop(); return true;
