@@ -157,6 +157,8 @@ load_relocated_sites(){
     v=$(sed -n "s/^${k}=//p" "$SCONF" | head -1)
     # sites.conf 里是 KEY="$CG ..." 形式：先剥外层引号，再把 $CG/$CV/$CU/$CS 占位符展开成真实路径
     v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
+    # 重定位器判定该功能在本车固件上找不到补丁点 → 明确置空（安装时输出「未适配…已取消」，不回退内嵌 200.11 偏移）
+    if [ "$v" = "__NONE__" ]; then eval "$k=\"\""; continue; fi
     [ -n "$v" ] || continue
     v=$(printf '%s' "$v" | sed -e "s|\\\$CG|$CG|g" -e "s|\\\$CV|$CV|g" -e "s|\\\$CU|$CU|g" -e "s|\\\$CS|$CS|g")
     # sites.conf 是单行空格分隔的多组，sites_state/apply_sites 按“一行一组”读取，这里统一重排成每行 5 列
@@ -165,6 +167,39 @@ load_relocated_sites(){
   done
 }
 load_relocated_sites
+
+# ---------- 车机端补丁偏移自动重定位（200.11 / 300.12 / 后续固件通用）----------
+# 在独立挂载命名空间里卸掉补丁 bind，读回 4 个原厂库 → relocate-sites 按
+# 「ELF 动态符号 + 符号内偏移 + 指令上下文签名」重新算出本车固件的补丁偏移 → 写 sites.conf
+RELOC_BIN=/var/car-menu/relocate-sites
+RELOC_TAB=/var/car-menu/sites-reloc.txt
+RELOC_STOCK=/var/car-menu/stock
+reloc_sites(){
+  [ -f "$RELOC_BIN" ] || { echo "!! 缺少重定位器 $RELOC_BIN（旧版负载未携带），跳过自动适配"; return 1; }
+  [ -f "$RELOC_TAB" ] || { echo "!! 缺少重定位表 $RELOC_TAB"; return 1; }
+  unshare -m /bin/true >/dev/null 2>&1 || { echo "!! 本车系统不支持挂载命名空间(unshare)，跳过自动适配"; return 1; }
+  mkdir -p "$RELOC_STOCK" "$BUNDLE" || return 1
+  for pair in "libQtCarGUI.so.1.0.0:/usr/tesla/UI/lib/libQtCarGUI.so.1.0.0" \
+              "libQtCarVAPI.so.1.0.0:/usr/tesla/UI/lib/libQtCarVAPI.so.1.0.0" \
+              "libQtCarUtils.so.1.0.0:/usr/tesla/UI/lib/libQtCarUtils.so.1.0.0" \
+              "QtCarServer:/usr/tesla/UI/bin/QtCarServer"; do
+    fn=${pair%%:*}; tgt=${pair##*:}
+    [ -f "$tgt" ] || { echo "!! 缺少系统文件 $tgt"; continue; }
+    if unshare -m /bin/sh -c "umount '$tgt' 2>/dev/null || umount -l '$tgt' 2>/dev/null; cat '$tgt'" > "$RELOC_STOCK/$fn.tmp" 2>/dev/null && [ -s "$RELOC_STOCK/$fn.tmp" ]; then
+      mv -f "$RELOC_STOCK/$fn.tmp" "$RELOC_STOCK/$fn"
+    else
+      rm -f "$RELOC_STOCK/$fn.tmp"; cp -f "$tgt" "$RELOC_STOCK/$fn" 2>/dev/null
+    fi
+  done
+  # /var 是 noexec，重定位器要拷到 /tmp 再执行
+  cp -f "$RELOC_BIN" /tmp/relocate-sites 2>/dev/null && chmod 755 /tmp/relocate-sites 2>/dev/null
+  out=$(/tmp/relocate-sites "$RELOC_STOCK" "$RELOC_TAB" "$BUNDLE/sites.conf" 2>&1); rc=$?
+  echo "$out" | tail -24
+  [ "$rc" = 0 ] && [ -s "$BUNDLE/sites.conf" ] || { echo "!! 重定位失败（rc=$rc），保留原有偏移表"; return 1; }
+  echo "$(cat /etc/customer-version 2>/dev/null || echo unknown)" > /var/car-menu/sites-fw.version 2>/dev/null || true
+  load_relocated_sites
+  return 0
+}
 # 输出 on / off / partial
 sites_state(){
   ssites="$1"; n=0; on=0
@@ -239,12 +274,14 @@ ensure_patch_mounts(){
               "$CV:/usr/tesla/UI/lib/libQtCarVAPI.so.1.0.0" \
               "$CU:/usr/tesla/UI/lib/libQtCarUtils.so.1.0.0"; do
     src=${pair%%:*}; dst=${pair##*:}
-    if ! grep -q " $dst " /proc/mounts 2>/dev/null; then
-      umount -l "$dst" 2>/dev/null
+    # 必须是“源=本补丁副本”的 bind 挂载才算已挂载；挂错源/挂到已删除 inode 的一律卸掉重挂
+    if ! mount_up "$src" "$dst"; then
+      umount "$dst" 2>/dev/null || umount -l "$dst" 2>/dev/null
       mount --bind "$src" "$dst" 2>/dev/null || { echo "!! 挂载 $dst 失败"; return 1; }
     fi
     mount -o remount,bind,exec,nosuid,nodev "$dst" 2>/dev/null
   done
+  return 0
 }
 
 sdv(){ /usr/local/bin/sdv "$@" >/dev/null 2>&1 || true; }
@@ -1018,6 +1055,11 @@ case "${1:-status}" in
       *) status_one hongguo ;;
     esac ;;
 
+  sitesreloc|relocate)
+    echo ">> 按本车原厂库自动重定位功能补丁偏移（生成 /var/car-menu/mark-apps-bundle/sites.conf）"
+    reloc_sites && echo "   OK 已生成（固件 $(cat /var/car-menu/sites-fw.version 2>/dev/null)）" || echo "   !! 重定位未完成，沿用原偏移表"
+    ;;
+
   highbeam)
     case "${2:-status}" in
       on|off) echo ">> 远光灯 -> ${2}"; sh "$HB" "$2" 2>/dev/null || sdv GUI_autoHiLoBeamOnRequest "$2"; status_one highbeam ;;
@@ -1065,6 +1107,6 @@ case "${1:-status}" in
     ;;
 
   *)
-    echo "用法: sh mark-apps.sh [status|apps|installed|repo|install <应用ID>|remove <应用ID>|feature <功能ID> on|off|status|apviz on|off|status|files|icon <应用ID> show|hide|appstore on|off|sync|reload|boot|carplay on|off|fix|cast|hongguo on|off|highbeam on|off|livecam on|off|icons|ui|restore]"
+    echo "用法: sh mark-apps.sh [status|apps|installed|repo|install <应用ID>|remove <应用ID>|feature <功能ID> on|off|status|sitesreloc|apviz on|off|status|files|icon <应用ID> show|hide|appstore on|off|sync|reload|boot|carplay on|off|fix|cast|hongguo on|off|highbeam on|off|livecam on|off|icons|ui|restore]"
     ;;
 esac

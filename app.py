@@ -37,7 +37,7 @@ except ModuleNotFoundError as exc:
     raise SystemExit(
         "启动失败：无法导入核心模块 " + str(exc.name)
         + "。请确认程序目录完整（应含 car_kit.py / helper.py / rootssh_kit.py / "
-        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.10.zip "
+        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.11.zip "
         "完整解压后运行 INSTALL-Windows.bat；若文件确实存在，请检查 Windows "
         "安全中心是否隔离了该文件或把程序目录加入白名单。"
     )
@@ -54,7 +54,7 @@ BUNDLE_LOCK = threading.Lock()
 BUNDLE_JOBS: dict[str, dict] = {}
 APP_TOKEN_HEADER = "X-Tesla-USB-Root-Token"
 API_TOKEN = secrets.token_urlsafe(24)
-APP_VERSION = "1.0.10"
+APP_VERSION = "1.0.11"
 UPDATE_REPO = "981773252/tesla-usb-root-mark-panel"
 UPDATE_CACHE = {"at": 0.0, "data": None}
 UPDATE_LOCK = threading.Lock()
@@ -941,7 +941,7 @@ def api_ai_assist(body: dict):
 
 ASSET_RELEASE_BASE = os.environ.get(
     "TESLA_ASSET_BASE_URL",
-    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.10",
+    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.11",
 )
 ASSET_CACHE = Path(os.environ.get("TESLA_ASSET_CACHE") or (Path.home() / ".tesla-mark-panel-cache"))
 LARGE_ASSETS = {
