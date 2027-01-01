@@ -1561,6 +1561,9 @@ def find_port(preferred: int) -> int:
     for port in range(preferred, preferred + 20):
         try:
             with __import__("socket").socket(__import__("socket").AF_INET, __import__("socket").SOCK_STREAM) as sock:
+                # allow reuse: after killing an old instance the port sits in TIME_WAIT,
+                # without SO_REUSEADDR find_port would silently shift to 8687/8688...
+                sock.setsockopt(__import__("socket").SOL_SOCKET, __import__("socket").SO_REUSEADDR, 1)
                 sock.bind(("127.0.0.1", port))
             return port
         except OSError:
