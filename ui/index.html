@@ -3577,7 +3577,7 @@ function rsEapSetChips(flags) {
 const RS_EAP_OPT_LABELS = { summon_unlock: "召唤解锁（解除 R79）", no_confirm_ulc: "免打灯确认变道", speed_limit_from_signs: "限速标志识别" };
 function rsEapOptRender(options) {
   S.rs.eapOptions = Object.assign({}, S.rs.eapOptions || {}, options || {});
-  document.querySelectorAll("[data-eap-opt]").forEach((b) => {
+  document.querySelectorAll('[data-action="rs-eap-opt"]').forEach((b) => {
     const k = b.dataset.opt;
     const on = !!S.rs.eapOptions[k];
     b.textContent = (on ? "✓ " : "○ ") + (RS_EAP_OPT_LABELS[k] || k);
@@ -3590,12 +3590,12 @@ async function rsEapOptToggle(opt) {
   if (S.rs.eapOptBusy) return;
   S.rs.eapOptBusy = true;
   const target = !(S.rs.eapOptions && S.rs.eapOptions[opt]);
-  document.querySelectorAll("[data-eap-opt]").forEach((b) => { b.disabled = true; });
+  document.querySelectorAll('[data-action="rs-eap-opt"]').forEach((b) => { b.disabled = true; });
   let res = null;
   try { res = await rsApi("/api/rootssh/eap/option", { key: opt, enabled: target }); }
   catch (e) { res = { ok: false, msg: "请求失败：" + e }; }
   S.rs.eapOptBusy = false;
-  document.querySelectorAll("[data-eap-opt]").forEach((b) => { b.disabled = false; });
+  document.querySelectorAll('[data-action="rs-eap-opt"]').forEach((b) => { b.disabled = false; });
   if (res && res.ok) {
     if (res.options) rsEapOptRender(res.options);
     const txt = rsEapFmt(res);
