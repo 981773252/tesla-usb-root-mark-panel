@@ -3622,6 +3622,16 @@ async function rsDoEap(action) {
   toast((res && res.ok) ? ((res.msg || "EAP 操作完成")) : ((res && (res.msg || res.message)) || "EAP 操作失败"), (res && res.ok) ? "success" : "error");
   await rsEapStatus(true);
 }
+function rsEapApplyModal() {
+  S.modal = {
+    type: "rs-confirm", kind: "rs-eap-apply", danger: false, icon: "bolt",
+    title: "启用 EAP 无模块（sdv 开关法）？",
+    desc: "会写 sdv 开关、启动 eap-keepalive 常驻（每 5 秒核对 VAPI_autopilot，被抹回会自动重写）并在 /home/tesla/fixip.sh 写入开机自启钩子；AMD 300.12 还会给 libQtCarUtils 打重启补丁。非 AMD 300.12 需先装「智能召唤距离」并已挂载。",
+    confirmLabel: "确认启用 EAP",
+    bodyHtml: "",
+  };
+  renderModal();
+}
 function rsEapRevertModal() {
   S.modal = {
     type: "rs-confirm", kind: "rs-eap-revert", danger: true, icon: "alert",
@@ -3699,6 +3709,16 @@ async function rsDoAsst(action) {
   rsAsstRoots().forEach((r) => { if (r.out) { r.out.style.display = ""; r.out.textContent = txt; } if (r.state) r.state.textContent = (res && (res.msg || res.message)) || ""; });
   toast((res && res.ok) ? ((res.msg || "豆包控车操作完成")) : ((res && (res.msg || res.message)) || "豆包控车操作失败"), (res && res.ok) ? "success" : "error");
   await rsAsstStatus(true);
+}
+function rsAsstApplyModal() {
+  S.modal = {
+    type: "rs-confirm", kind: "rs-asst-apply", danger: false, icon: "bolt",
+    title: "启用豆包语音控车（grok → doubao）？",
+    desc: "会把 /var/etc/features/grok 改名留备份（car-assist 变 --ass=doubao）、开 speechrec 特征拉起语音识别、补 sentry 4 个语音服务软链、安装并启动本地控车桥 doubao_bridge.sh，并在 fixip.sh 写开机自启钩子。",
+    confirmLabel: "确认启用豆包控车",
+    bodyHtml: "",
+  };
+  renderModal();
 }
 function rsAsstRevertModal() {
   S.modal = {
@@ -5612,7 +5632,9 @@ function rsConfirmOk() {
   else if (kind === "rs-ai-write") rsDoAiWriteExec();
   else if (kind === "rs-app-remove") rsAppsRun(m.cmd || "");
   else if (kind === "rs-lvm-make") rsDoLvmMake();
+  else if (kind === "rs-eap-apply") rsDoEap("apply");
   else if (kind === "rs-eap-revert") rsDoEap("revert");
+  else if (kind === "rs-asst-apply") rsDoAsst("apply");
   else if (kind === "rs-asst-revert") rsDoAsst("revert");
 }
 
@@ -5626,16 +5648,16 @@ function rsHandleAction(action, el) {
     case "rs-lvm-inspect": rsDoLvmInspect(); return true;
     case "rs-lvm-send-cmd": rsDoLvmSendCmd(); return true;
     case "rs-eap-status": rsDoEap("status"); return true;
-    case "rs-eap-apply": rsDoEap("apply"); return true;
+    case "rs-eap-apply": rsEapApplyModal(); return true;
     case "rs-eap-revert": rsEapRevertModal(); return true;
     case "rs-asst-status": rsDoAsst("status"); return true;
-    case "rs-asst-apply": rsDoAsst("apply"); return true;
+    case "rs-asst-apply": rsAsstApplyModal(); return true;
     case "rs-asst-revert": rsAsstRevertModal(); return true;
     case "rs-mk-eap-status": rsDoEap("status"); return true;
-    case "rs-mk-eap-apply": rsDoEap("apply"); return true;
+    case "rs-mk-eap-apply": rsEapApplyModal(); return true;
     case "rs-mk-eap-revert": rsEapRevertModal(); return true;
     case "rs-mk-asst-status": rsDoAsst("status"); return true;
-    case "rs-mk-asst-apply": rsDoAsst("apply"); return true;
+    case "rs-mk-asst-apply": rsAsstApplyModal(); return true;
     case "rs-mk-asst-revert": rsAsstRevertModal(); return true;
     case "rs-start": rsDoStart(); return true;
     case "rs-connect": rsDoConnect(); return true;
