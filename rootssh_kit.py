@@ -56,9 +56,94 @@ class KitError(Exception):
 # --------------------------------------------------------------------------- #
 # 运行时目录 / 端口
 # --------------------------------------------------------------------------- #
+def _stable_runtime_dir() -> Path:
+    """升级不会被覆盖的稳定运行时目录（v1.0.18 起）。
+
+    此前 macOS 安装脚本 rm -rf 整个 .app 再复制，rootssh_runtime（密钥+token）
+    随升级一起被删：新密钥一生成，车机端残留旧 fixip.sh（旧 id_rev）与旧 U 盘
+    （旧 token）即全部失配 → revwatch Permission denied / 触发 404 → 隧道连不上。
+    Windows 安装脚本早已 robocopy /XD rootssh_runtime 排除，故只有 Mac 用户集中反馈。
+    现统一迁移到用户目录下的稳定位置，升级不再丢密钥。
+    """
+    home = Path.home()
+    system = platform.system()
+    if system == "Darwin":
+        return home / "Library" / "Application Support" / "TeslaMarkPanel" / "rootssh_runtime"
+    if system == "Windows":
+        base = os.environ.get("APPDATA") or str(home / "AppData" / "Roaming")
+        return Path(base) / "TeslaMarkPanel" / "rootssh_runtime"
+    return home / ".local" / "share" / "TeslaMarkPanel" / "rootssh_runtime"
+
+
+_RUNTIME_MIGRATED = False
+
+
+def _migrate_legacy_runtime(stable: Path) -> None:
+    """把旧版（app 目录内）rootssh_runtime 的密钥/token 迁移到稳定目录。
+
+    只迁移密钥、token、fixip 元数据、配置备份与 AI 配置；pydeps 保持从
+    安装包内置目录读取（deps 查找已做双路径兜底）。
+    """
+    global _RUNTIME_MIGRATED
+    if _RUNTIME_MIGRATED:
+        return
+    _RUNTIME_MIGRATED = True
+    legacy = ROOT / "rootssh_runtime"
+    marker = stable / "keys" / "id_rev"
+    if marker.exists() or not legacy.exists():
+        return
+    if not (legacy / "keys" / "id_rev").exists():
+        return
+    import shutil as _shutil
+    try:
+        stable.mkdir(parents=True, exist_ok=True)
+        (stable / "keys").mkdir(parents=True, exist_ok=True)
+        for name in ("id_tesla", "id_tesla.pub", "id_rev", "id_rev.pub",
+                     "host_rev_key", "host_rev_key.pub"):
+            src = legacy / "keys" / name
+            if src.exists() and not (stable / "keys" / name).exists():
+                _shutil.copy2(src, stable / "keys" / name)
+        for name in ("fixip_token", "fixip_meta.json", "ai_config.json"):
+            src = legacy / name
+            if src.exists() and not (stable / name).exists():
+                try:
+                    _shutil.copy2(src, stable / name)  # copy2 跟随符号链接
+                except OSError:
+                    pass
+        for sub in ("backups",):
+            src_root = legacy / sub
+            if src_root.is_dir():
+                for f in src_root.iterdir():
+                    dst = stable / sub / f.name
+                    try:
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        if not dst.exists():
+                            _shutil.copy2(f, dst)
+                    except OSError:
+                        pass
+        (stable / "MIGRATED_FROM_APP_DIR.txt").write_text(
+            f"migrated from {legacy} at {datetime.now().isoformat(timespec='seconds')}\n",
+            encoding="utf-8")
+        os.chmod(stable, 0o700)
+        os.chmod(stable / "keys", 0o700)
+    except Exception:  # noqa: BLE001 — 迁移失败则退回原逻辑，不阻塞启动
+        pass
+
+
 def runtime_dir() -> Path:
-    raw = os.environ.get("ROOTSSH_RUNTIME") or str(ROOT / "rootssh_runtime")
-    path = Path(raw)
+    raw = os.environ.get("ROOTSSH_RUNTIME")
+    if raw:
+        path = Path(raw)
+        path.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(path, 0o700)
+        except OSError:
+            pass
+        return path
+    stable = _stable_runtime_dir()
+    if not (stable / "keys" / "id_rev").exists():
+        _migrate_legacy_runtime(stable)
+    path = stable
     path.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(path, 0o700)
@@ -474,9 +559,10 @@ def _trigger_ips(ips) -> list[str]:
 def trigger_command(ips, mac: str = "") -> str:
     """生成写到 U 盘 N-2 扇区的 REMOVE_CMD 命令（≤474 字节）。
 
-    与 Kaiser-DMr/Tesla-USB-Root 的同步触发链路一致：下载到 .new 后必须
-    curl + chmod + mv 全成功才替换并执行，失败绝不执行旧 fixip.sh；
-    候选电脑按 ARP(MAC) → 默认网关 → 预置本机 IP 顺序尝试。
+    v1.0.18：候选电脑并行探测（ARP(MAC) → 默认网关 → 预置 IP 同时发 curl），
+    全部失败再回退「自身 /24 子网 32 并发倒序扫描」。之前串行逐个试，
+    热点网关（手机）先超时 3 秒、电脑 IP 一变就再也找不到——这是很多用户
+    「插入车机没反应 / 隧道连不上」的主因。下载成功原子替换后统一 sh 执行。
     """
     token = fixip_token()
     safe_mac = (mac or "").lower()
@@ -486,11 +572,13 @@ def trigger_command(ips, mac: str = "") -> str:
     chosen: list[str] = []
     def build(ip_list):
         return (
-            "/bin/sh -c 'M=%s;P=/home/tesla/fixip.new;F=/home/tesla/fixip.sh;"
-            "for H in $(ip n|awk \"/$M/{print\\$1}\") $(ip ro|awk \"/def/{print\\$3;exit}\") %s; do "
-            "curl -fsS -m 3 -o $P \"http://$H:%d/fixip.sh?t=%s\" && "
-            "chmod 755 $P && mv $P $F && sh $F && exit; done'"
-        ) % (safe_mac, " ".join(ip_list), port, token)
+            "/bin/sh -c 'F=/home/tesla/fixip.sh;P=$F.n;rm -f $F $P*;(T=%s;M=%s;"
+            "C(){ curl -fs -m1 -o $P$1 \"http://$1:%d/fixip.sh?t=$T\"&&mv $P$1 $F;};"
+            "for H in $(ip neigh|awk \"/$M/{print\\$1}\") $(ip ro|awk \"/def/{print\\$3;exit}\") %s;"
+            "do C $H&done;wait;[ -s $F ]||{ N=$(ip -4 addr|awk \"/inet /{sub(/\\.[0-9]+\\/.*/,\\\"\\\",\\$2);print \\$2;exit}\");"
+            "for i in $(seq 254 -1 1);do (C $N.$i)&[ $((i%%32))=0 ]&&wait;done;wait;};"
+            "[ -s $F ]&&sh $F)>/dev/null 2>&1&'"
+        ) % (token, safe_mac, port, " ".join(ip_list))
     cmd = build(chosen)
     if len(cmd) > 474:
         raise KitError(f"触发命令长度 {len(cmd)} 字节，超过 474 字节上限")
@@ -709,8 +797,9 @@ def http_stop() -> dict:
 # --------------------------------------------------------------------------- #
 def ensure_pydeps_path() -> Path:
     deps = runtime_dir() / "pydeps"
-    # Windows 内嵌包把依赖放在 runtime/pydeps（紧邻嵌入式 python.exe）
-    for candidate in (deps, ROOT / "runtime" / "pydeps"):
+    # 双路径兜底：稳定 runtime/pydeps（用户安装）→ 安装包内置 rootssh_runtime/pydeps
+    # （v1.0.18 起打包时注入）→ Windows 内嵌包 runtime/pydeps（紧邻嵌入式 python.exe）
+    for candidate in (deps, ROOT / "rootssh_runtime" / "pydeps", ROOT / "runtime" / "pydeps"):
         if candidate.is_dir():
             value = str(candidate)
             if value not in sys.path:
@@ -782,7 +871,7 @@ def install_asyncssh(progress=None) -> dict:
         tail = "\n".join(lines[-8:]) if lines else "pip 返回非零且未找到模块"
         if any("No module named pip" in x for x in lines):
             tail = ("当前 Python 没有 pip（Windows 内嵌的官方嵌入式 Python 默认不带 pip），"
-                    "请重新下载最新版 Tesla-Mark-Panel-Windows-v1.0.17.zip（已内置 asyncssh 依赖），"
+                    "请重新下载最新版 Tesla-Mark-Panel-Windows-v1.0.18.zip（已内置 asyncssh 依赖），"
                     "或在终端执行 python -m ensurepip 后重试")
         return {"ok": False, "error": "安装 asyncssh 失败：" + tail, "logs": lines[-40:], "deps": info}
     return {"ok": True, "logs": lines[-30:], "deps": info, "message": "asyncssh 已安装，可启动反向 SSH 服务"}
@@ -1285,7 +1374,38 @@ def _firewall_rule_name() -> str:
     return f"TeslaMarkPanel-TCP-{http_port()}-{rev_port()}"
 
 
+SFW = "/usr/libexec/Application Firewall/socketfilterfw"
+
+
+def _mac_firewall_probe() -> dict:
+    exe = sys.executable or "python3"
+    out = {"supported": True, "platform": "Darwin", "exe": exe, "ports": [http_port(), rev_port()]}
+    if not Path(SFW).exists():
+        out.update(ok=True, enabled=False, note="socketfilterfw 不存在（防火墙未启用环境）")
+        return out
+    try:
+        proc = subprocess.run([SFW, "--getglobalstate"], capture_output=True, text=True, timeout=10)
+        text = (proc.stdout or "") + (proc.stderr or "")
+        enabled = "enabled" in text.lower() and "disabled" not in text.lower()
+        out["enabled"] = enabled
+        if not enabled:
+            out.update(ok=True)
+            return out
+        listed = subprocess.run([SFW, "--listapps"], capture_output=True, text=True, timeout=10)
+        ltext = (listed.stdout or "")
+        allowed = exe.split("/")[-1] in ltext or exe in ltext
+        out.update(ok=allowed, allowed=allowed)
+        if not allowed:
+            out["note"] = "应用防火墙已开启且未放行本工具：车机无法访问本机 8000/2222，隧道会一直连不上"
+        return out
+    except Exception as exc:  # noqa: BLE001
+        out.update(ok=True, note=f"检测失败：{exc}")
+        return out
+
+
 def firewall_status() -> dict:
+    if platform.system() == "Darwin":
+        return _mac_firewall_probe()
     if platform.system() != "Windows":
         return {"supported": False, "ok": True, "platform": platform.system()}
     rule = _firewall_rule_name()
@@ -1302,9 +1422,31 @@ def firewall_status() -> dict:
 
 
 def firewall_allow() -> dict:
-    """一键放行 Windows 防火墙的 TCP 8000/2222（所有网络配置），需管理员授权。"""
+    """一键放行本机防火墙的 TCP 8000/2222（Windows：netsh 规则；macOS：socketfilterfw 白名单）。"""
+    if platform.system() == "Darwin":
+        st = _mac_firewall_probe()
+        if st.get("ok") or not st.get("enabled"):
+            return {"ok": True, "already": True, "status": st,
+                    "message": "macOS 防火墙未开启或已放行，无需设置"}
+        exe = st.get("exe") or sys.executable
+        script = (
+            'do shell script "/usr/libexec/Application\\\\ Firewall/socketfilterfw '
+            f"--add '{exe}' --unblockapp '{exe}'\" with administrator privileges"
+        )
+        try:
+            proc = subprocess.run(
+                ["osascript", "-e", script], capture_output=True, text=True, timeout=120,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "status": st, "error": f"调用 osascript 失败：{exc}"}
+        st2 = _mac_firewall_probe()
+        if st2.get("ok") or proc.returncode == 0:
+            return {"ok": True, "status": st2, "message": "已把本工具加入 macOS 防火墙白名单（TCP 8000/2222 入站放行）"}
+        detail = ((proc.stderr or proc.stdout or "").strip())[:200]
+        return {"ok": False, "status": st2,
+                "error": "放行未生效（可能取消了管理员授权）" + (("：" + detail) if detail else "")}
     if platform.system() != "Windows":
-        return {"ok": True, "supported": False, "message": "当前系统无需设置 Windows 防火墙"}
+        return {"ok": True, "supported": False, "message": "当前系统无需设置防火墙"}
     st = firewall_status()
     if st.get("ok"):
         return {"ok": True, "already": True, "status": st, "message": "Windows 防火墙规则已存在"}
@@ -1328,6 +1470,127 @@ def firewall_allow() -> dict:
     detail = ((proc.stderr or proc.stdout or "").strip())[:200]
     return {"ok": False, "status": st2,
             "error": "放行未生效（可能取消了管理员授权）" + (("：" + detail) if detail else "")}
+
+
+# --------------------------------------------------------------------------- #
+# U 盘日志回读（v1.0.18）：车机没反应时插回电脑，读取车机写回 U 盘的日志并自动诊断
+# --------------------------------------------------------------------------- #
+USB_DIAG_NAME = "tesla-root-diag.txt"
+
+
+def mounted_volumes() -> list[dict]:
+    """枚举本机已挂载的可移动卷（只读探测，不做任何写操作）。"""
+    out: list[dict] = []
+    system = platform.system()
+
+    def add(path: Path, label: str):
+        try:
+            if path.is_dir() and path.stat().st_dev != Path.home().stat().st_dev:
+                out.append({"path": str(path), "label": label or path.name,
+                            "writable": os.access(path, os.W_OK)})
+        except OSError:
+            pass
+
+    if system == "Darwin":
+        vols = Path("/Volumes")
+        if vols.is_dir():
+            for p in sorted(vols.iterdir()):
+                if p.is_dir() and not p.name.startswith("Macintosh") and not p.name.startswith("com.apple"):
+                    add(p, p.name)
+    elif system == "Windows":
+        import string
+        for letter in string.ascii_uppercase[2:]:
+            root = Path(f"{letter}:\\")
+            if root.exists():
+                try:
+                    out.append({"path": str(root), "label": letter,
+                                "writable": os.access(root, os.W_OK)})
+                except OSError:
+                    pass
+    else:
+        import getpass
+        user = getpass.getuser()
+        for base in (Path("/media") / user, Path("/run/media") / user, Path("/mnt")):
+            if base.is_dir():
+                for p in sorted(base.iterdir()):
+                    if p.is_dir():
+                        add(p, p.name)
+    return out
+
+
+def usb_diag() -> dict:
+    """读取已挂载 U 盘上的车机日志（tesla-root-diag.txt）并给出自动诊断。
+
+    车机侧（v1.0.18 fixip.sh/revwatch）在触发后会把 rev_res / revwatch.log /
+    sshd 日志 / 路由表等写回已挂载的 U 盘。本接口只读 U 盘，不需要管理员权限。
+    """
+    vols = mounted_volumes()
+    found: list[dict] = []
+    for v in vols:
+        diag = Path(v["path"]) / USB_DIAG_NAME
+        if diag.exists():
+            try:
+                stat = diag.stat()
+                content = diag.read_text(encoding="utf-8", errors="replace")[-65536:]
+                found.append({**v, "diag": str(diag), "size": stat.st_size,
+                              "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+                              "content": content})
+            except OSError as exc:
+                found.append({**v, "diag": str(diag), "error": str(exc)})
+    diagnosis = _usb_diag_verdict(found)
+    return {"ok": True, "volumes": vols, "diag": found, "diagnosis": diagnosis,
+            "diag_name": USB_DIAG_NAME}
+
+
+def _usb_diag_verdict(found: list[dict]) -> list[str]:
+    tips: list[str] = []
+    meta = fixip_meta()
+    keys_ok = keys_exist()
+    try:
+        nics = list_nics()
+    except KitError:
+        nics = []
+    current_ips = {n["ip"] for n in nics}
+    made_ips = set(meta.get("ips") or [])
+
+    if made_ips and current_ips and not (made_ips & current_ips):
+        tips.append(f"⚠ U 盘制作时电脑 IP 是 {'/'.join(sorted(made_ips))}，当前电脑 IP 是 "
+                    f"{'/'.join(sorted(current_ips))}——网络已变化。"
+                    "v1.0.18 触发命令会自动扫描整个网段找电脑，直接把 U 盘插车机重新触发一次即可；"
+                    "若仍失败请点「一键制作」重做 U 盘。")
+    if not keys_ok:
+        tips.append("⚠ 本机密钥不完整（可能升级/重装过软件）。v1.0.18 起密钥保存在升级不会删除的"
+                    "用户目录，请重新「一键制作」U 盘并插车机触发一次。")
+
+    if not found:
+        tips.append("✗ 没有读到车机日志（" + USB_DIAG_NAME + "）。说明这辆车机从未执行过新版 fixip："
+                    "① 确认 U 盘是用 v1.0.18+ 软件制作的（旧版本制作的盘没有日志回写）；"
+                    "② 插车机等 10 秒再拔出触发；③ 触发后把 U 盘再插回车机留 30 秒，日志才会写到 U 盘，"
+                    "然后再插回电脑读取。")
+        return tips
+
+    newest = max(found, key=lambda d: d.get("mtime") or "")
+    content = newest.get("content") or ""
+    tips.append(f"✓ 已读到车机日志（{newest.get('label')}，{newest.get('mtime')}）")
+    tail = content[-4000:]
+    if "Permission denied" in tail:
+        tips.append("⚠ 车机回连电脑时被拒绝（Permission denied）：车机端是旧密钥（软件升级/重装导致）。"
+                    "请用当前软件重新「一键制作」U 盘，插车机触发一次即可修复。")
+    elif "Connection refused" in tail:
+        tips.append("⚠ 车机找到了电脑但 2222 被拒绝：电脑上的 SSH 通道服务没在运行。"
+                    "回到面板点「只启动 SSH 通道」，或在车机端重新触发。")
+    elif "Connection timed out" in tail or "Connection reset" in tail:
+        tips.append("⚠ 车机连不上电脑（连接超时）：电脑防火墙拦截或热点开了 AP 隔离。"
+                    "先点「放行防火墙」（macOS/Windows 都支持），再确认电脑和车机连的是同一个热点。")
+    elif "Connection reset by peer" not in tail:
+        tips.append("· 日志里没有明显报错：车机在正常尝试回连。若隧道仍未连通，"
+                    "请点「放行防火墙」后把 U 盘插车机重新触发一次。")
+    if "sshd2222=" in content and "LISTEN" not in content.replace("sshd2222=", ""):
+        pass
+    if "uid=" in content and "uid=0" not in content:
+        tips.append("⚠ 车机触发命令不是以 root 执行（uid=0 缺失）：固件可能已封堵触发链，"
+                    "请确认车机固件版本（REMOVE_CMD 路径 2026.38.5.13 起被修复）。")
+    return tips
 
 
 # --------------------------------------------------------------------------- #
