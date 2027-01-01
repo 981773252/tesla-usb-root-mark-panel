@@ -1173,6 +1173,28 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
           </div>
           <pre id="rsEapOut" class="rs-terminal rs-apps-out" style="margin-top:8px;display:none"></pre>
         </div>
+
+        <div class="rs-cfg-appbox" id="rsAsstBox" style="margin-top:14px">
+          <div class="rs-info" style="margin:0 0 8px;font-weight:600;color:#e3e9f3">◆ EAP 辅助 · 豆包语音控车（参考库 ⑦ 页 · 官方开关 + 本地控车桥）</div>
+          <div class="rs-info" style="margin:0 0 8px">启用 = <code>/var/etc/features/grok</code> 改名留备份（<code>car-assist</code> 启动参数变 <code>--ass=doubao</code>，DV <code>GUI_assistant=doubao</code>）+ 开 <code>speechrec</code> 特征拉起语音识别 + 补 sentry 下 4 个语音服务软链 + 装本地控车桥 <code>/home/thirdparty/doubao-bridge/doubao_bridge.sh</code>（CN 云端对豆包只回语音不下发车控，桥自己听 ASR 文本调车控 D-Bus 并播报）+ 写 <code>/home/tesla/fixip.sh</code> 开机自启。用法：长按方向盘语音键 ≥650ms 唤起，说「打开空调 / 温度调到二十六度 / 解锁 / 下一首 / 导航去…」。</div>
+          <div class="rs-eap-chips" id="rsAsstChips">
+            <span class="tag" data-asst="assistant_doubao">豆包已启用</span>
+            <span class="tag" data-asst="speechrec">speechrec 特征</span>
+            <span class="tag" data-asst="car_assist_running">car-assist</span>
+            <span class="tag" data-asst="speechrec_running">语音识别</span>
+            <span class="tag" data-asst="wake_word_running">唤醒词</span>
+            <span class="tag" data-asst="tts_running">TTS</span>
+            <span class="tag" data-asst="sentry_links">sentry 链接</span>
+            <span class="tag" data-asst="bridge_running">控车桥</span>
+          </div>
+          <div class="rs-actions">
+            <button type="button" class="btn ghost sm" data-action="rs-asst-status" id="rsAsstStatusBtn">读取现状</button>
+            <button type="button" class="btn primary sm" data-action="rs-asst-apply" id="rsAsstApplyBtn">启用豆包控车</button>
+            <button type="button" class="btn ghost sm" data-action="rs-asst-revert" id="rsAsstRevertBtn">禁用并还原 grok</button>
+            <span id="rsAsstState" class="rs-info" style="margin:0"></span>
+          </div>
+          <pre id="rsAsstOut" class="rs-terminal rs-apps-out" style="margin-top:8px;display:none"></pre>
+        </div>
         <details class="rs-fold" id="rsAppsAdvanced">
           <summary>高级手动开关（应用商店 · CarPlay AllPlay · 红果 · 远光灯 · 实时摄像头 · SR 增强 · WiFi 热点 · 分屏地图 UI）</summary>
           <div class="rs-fold-body">
@@ -3555,6 +3577,71 @@ function rsEapRevertModal() {
   renderModal();
 }
 
+/* ---------- 豆包语音控车（参考库 ⑦ 页，移植 assistant_mod.py） ---------- */
+function rsAsstSetChips(flags) {
+  const names = { assistant_doubao: "豆包已启用", speechrec: "speechrec 特征", car_assist_running: "car-assist", speechrec_running: "语音识别", wake_word_running: "唤醒词", tts_running: "TTS", sentry_links: "sentry 链接", bridge_running: "控车桥" };
+  $$("#rsAsstChips [data-asst]").forEach((el) => {
+    const k = el.dataset.asst;
+    const on = !!(flags && flags[k]);
+    el.className = "tag " + (on ? "green" : "");
+    el.textContent = (on ? "✓ " : "○ ") + (names[k] || k);
+  });
+}
+async function rsAsstStatus(silent) {
+  let res = null;
+  try { res = await rsApi("/api/rootssh/assistant/status", {}); }
+  catch (e) { res = { ok: false, msg: "请求失败：" + e }; }
+  const out = $("#rsAsstOut"), st = $("#rsAsstState");
+  if (res && res.ok) {
+    rsAsstSetChips(res.flags || {});
+    const raw = res.raw || {}, f = res.flags || {};
+    const lines = [
+      "豆包语音控车: " + res.msg,
+      "GUI_assistant=" + (raw.GUI_assistant || "—") + " · GUI_carAssistState=" + (raw.GUI_carAssistState || "—") + " · GUI_carAssistErrorCode=" + (raw.GUI_carAssistErrorCode || "—"),
+      "grok 开关: " + (f.grok_on ? "在" : "已改名备份") + " · grok 备份: " + (f.grok_backup ? "有" : "无") + " · doubao 特征: " + (f.doubao_feature ? "已建" : "无"),
+      "控车桥: " + (f.bridge_running ? "运行中" : (f.bridge_installed ? "已安装未运行" : "未安装")) + " · 开机自启钩子: " + (f.bridge_hook ? "已写入" : "未写入"),
+      "控车桥日志末行: " + (raw.blast || "—"),
+    ];
+    if (raw.GUI_carAssistState === "Error") lines.push("注：CN 云端语音会话不通，GUI_carAssistState 停在 Error/ClientDisconnected 属已知，桥走本地车控。");
+    if (silent) { if (st) st.textContent = res.msg || ""; }
+    else if (out) { out.style.display = ""; out.textContent = lines.join("\n"); }
+  } else {
+    if (st) st.textContent = (res && (res.msg || res.error)) || "读取豆包语音状态失败";
+    if (!silent) { if (out) { out.style.display = ""; out.textContent = "✗ " + ((res && (res.msg || res.error)) || "读取豆包语音状态失败"); } toast((res && (res.msg || res.error)) || "读取豆包语音状态失败", "error"); }
+  }
+  return res;
+}
+async function rsDoAsst(action) {
+  if (!rsTunnelUp()) { toast("隧道未连通：先在「① U 盘 / SSH 通道」连通 SSH 隧道", "error"); return; }
+  if (S.rs.asstBusy) return;
+  if (action === "status") { rsAsstStatus(false); return; }
+  S.rs.asstBusy = true;
+  const out = $("#rsAsstOut"), st = $("#rsAsstState");
+  const busyText = { apply: "正在启用豆包控车（grok 改名留备份 + speechrec 特征 + 重启 car-assist + 装控车桥）…", revert: "正在禁用豆包控车并还原 grok…" }[action] || "执行中…";
+  if (st) st.textContent = busyText;
+  if (out) { out.style.display = ""; out.textContent = busyText + "\n"; }
+  $$('[data-action^="rs-asst-"]').forEach((b) => { b.disabled = true; });
+  let res = null;
+  try { res = await rsApi("/api/rootssh/assistant/" + action, {}); }
+  catch (e) { res = { ok: false, msg: "请求失败：" + e }; }
+  S.rs.asstBusy = false;
+  $$('[data-action^="rs-asst-"]').forEach((b) => { b.disabled = false; });
+  if (out) { out.style.display = ""; out.textContent = rsEapFmt(res); }
+  if (st) st.textContent = (res && (res.msg || res.message)) || "";
+  toast((res && res.ok) ? ((res.msg || "豆包控车操作完成")) : ((res && (res.msg || res.message)) || "豆包控车操作失败"), (res && res.ok) ? "success" : "error");
+  await rsAsstStatus(true);
+}
+function rsAsstRevertModal() {
+  S.modal = {
+    type: "rs-confirm", kind: "rs-asst-revert", danger: true, icon: "alert",
+    title: "禁用豆包控车并把 grok 开关改回原名？",
+    desc: "会还原 grok.bak_* → grok、删除 speechrec 特征、重启 car-assist、停止并删除控车桥及 fixip.sh 开机自启钩子。",
+    confirmLabel: "确认禁用并还原",
+    bodyHtml: "",
+  };
+  renderModal();
+}
+
 function rsRenderLog() {
   const box = $("#rsLogBox");
   if (!box) return;
@@ -5456,6 +5543,7 @@ function rsConfirmOk() {
   else if (kind === "rs-app-remove") rsAppsRun(m.cmd || "");
   else if (kind === "rs-lvm-make") rsDoLvmMake();
   else if (kind === "rs-eap-revert") rsDoEap("revert");
+  else if (kind === "rs-asst-revert") rsDoAsst("revert");
 }
 
 function rsHandleAction(action, el) {
@@ -5470,6 +5558,9 @@ function rsHandleAction(action, el) {
     case "rs-eap-status": rsDoEap("status"); return true;
     case "rs-eap-apply": rsDoEap("apply"); return true;
     case "rs-eap-revert": rsEapRevertModal(); return true;
+    case "rs-asst-status": rsDoAsst("status"); return true;
+    case "rs-asst-apply": rsDoAsst("apply"); return true;
+    case "rs-asst-revert": rsAsstRevertModal(); return true;
     case "rs-start": rsDoStart(); return true;
     case "rs-connect": rsDoConnect(); return true;
     case "rs-stop": rsDoStop(); return true;
@@ -5898,6 +5989,9 @@ function demoRsApi(path, body) {
     case "/api/rootssh/eap/status": return later(() => ({ ok: true, flags: { eap_installed: true, eap_running: true, eap_hook: true, eap_enhanced: true, eap_summon: true, eap_autopark: true, eap_vapi_gaveup: false }, raw: { vapi: "Enhanced", vbase: "Basic", summon: "true", autopark: "true" } }), 200);
     case "/api/rootssh/eap/apply": return later(() => ({ ok: true, msg: "（演示）EAP 已启用（无模块·sdv 开关法）", steps: [{ step: "summon 重启保护预检", ok: true, detail: "已匹配并挂载" }] }), 400);
     case "/api/rootssh/eap/revert": return later(() => ({ ok: true, msg: "（演示）EAP keepalive 已停用并还原原值", steps: [] }), 300);
+    case "/api/rootssh/assistant/status": return later(() => ({ ok: true, msg: "豆包语音控车：（演示）grok｜无 speechrec 特征｜car-assist run｜控车桥 未安装", flags: { assistant_doubao: false, grok_on: true, speechrec: false, car_assist_running: true, speechrec_running: false, wake_word_running: true, tts_running: true, sentry_links: false, bridge_installed: false, bridge_running: false, bridge_hook: false }, raw: { GUI_assistant: "grok", GUI_carAssistState: "Error", GUI_carAssistErrorCode: "@invalid", blast: "" } }), 200);
+    case "/api/rootssh/assistant/apply": return later(() => ({ ok: true, msg: "（演示）豆包语音已启用：car-assist --ass=doubao，控车桥已在跑", steps: [{ step: "检查 /var/etc/features 可写", ok: true, detail: "ok" }] }), 400);
+    case "/api/rootssh/assistant/revert": return later(() => ({ ok: true, msg: "（演示）已还原 grok 开关、删除 speechrec 特征、停掉并卸载控车桥", steps: [] }), 300);
     default: return later(() => ({ ok: false, error: "演示模式未实现的接口：" + pathname }), 50);
   }
 }

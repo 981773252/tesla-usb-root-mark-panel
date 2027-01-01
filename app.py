@@ -30,6 +30,7 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 try:
+    import assist300
     import car_kit as kit
     import eap300
     import rootssh_kit as rsk
@@ -39,7 +40,7 @@ except ModuleNotFoundError as exc:
     raise SystemExit(
         "启动失败：无法导入核心模块 " + str(exc.name)
         + "。请确认程序目录完整（应含 car_kit.py / helper.py / rootssh_kit.py / "
-        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.12.zip "
+        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.13.zip "
         "完整解压后运行 INSTALL-Windows.bat；若文件确实存在，请检查 Windows "
         "安全中心是否隔离了该文件或把程序目录加入白名单。"
     )
@@ -56,7 +57,7 @@ BUNDLE_LOCK = threading.Lock()
 BUNDLE_JOBS: dict[str, dict] = {}
 APP_TOKEN_HEADER = "X-Tesla-USB-Root-Token"
 API_TOKEN = secrets.token_urlsafe(24)
-APP_VERSION = "1.0.12"
+APP_VERSION = "1.0.13"
 UPDATE_REPO = "981773252/tesla-usb-root-mark-panel"
 UPDATE_CACHE = {"at": 0.0, "data": None}
 UPDATE_LOCK = threading.Lock()
@@ -914,6 +915,24 @@ def api_rootssh_eap_revert(body: dict):
 
 
 # --------------------------------------------------------------------------- #
+# 豆包语音控车（⑦ 页）· 移植参考库 assistant_mod.py：官方开关 + 本地控车桥
+# --------------------------------------------------------------------------- #
+def api_rootssh_assistant_status(body: dict):
+    res = assist300.status()
+    return (200 if res.get("ok") else 400), res
+
+
+def api_rootssh_assistant_apply(body: dict):
+    res = assist300.apply()
+    return (200 if res.get("ok") else 400), res
+
+
+def api_rootssh_assistant_revert(body: dict):
+    res = assist300.revert()
+    return (200 if res.get("ok") else 400), res
+
+
+# --------------------------------------------------------------------------- #
 # AI 刷机助手：诊断 → 自动修复 → 重新写入（仅作用于用户明确选中的外置 U 盘）
 # --------------------------------------------------------------------------- #
 AI_FIX_HINTS = {
@@ -1072,7 +1091,7 @@ def api_ai_assist(body: dict):
 
 ASSET_RELEASE_BASE = os.environ.get(
     "TESLA_ASSET_BASE_URL",
-    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.12",
+    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.13",
 )
 ASSET_CACHE = Path(os.environ.get("TESLA_ASSET_CACHE") or (Path.home() / ".tesla-mark-panel-cache"))
 LARGE_ASSETS = {
@@ -1365,6 +1384,9 @@ ROUTES = {
     "/api/rootssh/eap/status": api_rootssh_eap_status,
     "/api/rootssh/eap/apply": api_rootssh_eap_apply,
     "/api/rootssh/eap/revert": api_rootssh_eap_revert,
+    "/api/rootssh/assistant/status": api_rootssh_assistant_status,
+    "/api/rootssh/assistant/apply": api_rootssh_assistant_apply,
+    "/api/rootssh/assistant/revert": api_rootssh_assistant_revert,
     "/api/arc10/install": api_arc10_install,
     "/api/arc10/remove": api_arc10_remove,
     "/api/car/tap": api_car_tap,
