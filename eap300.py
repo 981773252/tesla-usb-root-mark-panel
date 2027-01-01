@@ -260,18 +260,18 @@ vapi_guard() {  # $1 = 当前读到的 VAPI_autopilot 值
     log "VAPI_autopilot 首次写入后仍被抹回 $v：停手，不再自动重写以避免 QtCar 重启循环"
     return 0
   fi
-  "$SDV" VAPI_autopilot 2 >/dev/null 2>&1
+  "$SDV" VAPI_autopilot 3 >/dev/null 2>&1
   n=$((n + 1)); echo "$n" > "$VAPI_N"
   case "$n" in
     1) dly=30;; 2) dly=60;; 3) dly=120;; *) dly=300;;
   esac
   echo $((now + dly)) > "$VAPI_NEXT"
-  log "set VAPI_autopilot 2 (was $v)；第 $n 次，${dly}s 后再试"
+  log "set VAPI_autopilot 3 (was $v)；第 $n 次，${dly}s 后再试"
 }
 
 once() {
   record_orig
-  # 1) VAPI_autopilot：Enhanced / SelfDriving 不动，其它写 Enhanced(2)（带退避）
+  # 1) VAPI_autopilot：Enhanced / SelfDriving 不动，其它写 SelfDriving(3)（带退避）
   v=$("$LDVS" 2>/dev/null | grep -E '^VAPI_autopilot,' | head -1 | cut -d, -f2)
   vapi_guard "$v"
   # 2) 必选 EAP 开关
@@ -672,18 +672,22 @@ def revert():
         % (EAP_PID, EAP_PID), timeout=30)
     steps.append({"step": "停止 eap-keepalive", "ok": ok, "detail": (o or e).strip()})
 
-    # 还原原始值（VAPI_autopilot 的 ldvs 读出来是枚举名，sdv 写回要数值：Basic=4/Enhanced=2/SelfDriving=3）
+    # 还原原始值（VAPI_autopilot 的 ldvs 读出来是枚举名，sdv 写回要数值：Basic=4/Enhanced=2/SelfDriving=3）。
+    # 注意：original.properties 记录了全部 FEATURE_*（300+ 行），其中混有只读/派生的 DataValue，
+    # sdv 写不进去是正常的——逐键跳过并记录 SKIP，绝不因单键失败中止整个还原。
     restore_sh = (
-        "while IFS='=' read -r k v; do [ -n \"$k\" ] || continue; "
+        "SKIP=0; while IFS='=' read -r k v; do [ -n \"$k\" ] || continue; "
         "if [ \"$k\" = VAPI_autopilot ]; then case \"$v\" in "
         "Basic) v=4;; Enhanced) v=2;; SelfDriving) v=3;; esac; fi; "
-        "%s \"$k\" \"$v\" >/dev/null 2>&1 || exit 23; done < %s; "
+        "%s \"$k\" \"$v\" >/dev/null 2>&1 || { echo \"SKIP:$k\"; SKIP=$((SKIP+1)); }; done < %s; "
         "for kv in GUI_hardCoreSummon=false GUI_ulcStalkConfirm=true GUI_useAutopark2=true; do "
-        "k=${kv%%=*}; v=${kv#*=}; grep -q \"^$k=\" %s || { %s \"$k\" \"$v\" >/dev/null 2>&1 || exit 23; }; done; echo restored"
+        "k=${kv%%=*}; v=${kv#*=}; grep -q \"^$k=\" %s || { %s \"$k\" \"$v\" >/dev/null 2>&1 || echo \"SKIP:$k\"; }; done; "
+        "echo \"restored skipped=$SKIP\""
         % (SDV, EAP_ORIG, EAP_ORIG, SDV))
     ok, o, e = ssh_ok(
-        "if [ -s %s ]; then %s; else echo NO_ORIG; exit 22; fi" % (EAP_ORIG, restore_sh), timeout=90)
-    steps.append({"step": "还原 original.properties 原值", "ok": ok and "restored" in (o or ""), "detail": (o or e).strip()[-300:]})
+        "if [ -s %s ]; then %s; else echo NO_ORIG; exit 22; fi" % (EAP_ORIG, restore_sh), timeout=120)
+    steps.append({"step": "还原 original.properties 原值", "ok": ok and "restored" in (o or ""),
+                  "detail": ((o or e).strip()[-300:] or "empty")})
 
     hok, hdet = _remove_autostart_hook()
     steps.append({"step": "移除开机自启钩子", "ok": hok, "detail": hdet[:200]})
@@ -691,6 +695,19 @@ def revert():
     ok, o, e = ssh_ok("mkdir -p %s && : > %s && rm -f %s/.vapi.retry %s/.vapi.next %s/.vapi.gaveup "
                       "&& echo done" % (EAP_DIR, EAP_DISABLED, EAP_DIR, EAP_DIR, EAP_DIR), timeout=30)
     steps.append({"step": "置 disabled（哨兵）", "ok": ok, "detail": (o or e).strip()})
+
+    # 兜底还原增强键：original.properties 只记录了 VAPI_autopilot 与部分 GUI_*，
+    # 增强 sdv 等价项（apeSettings / autoLaneChangeOnRequest / ulc 配置等）不在其中，
+    # 这里按 EAP_ENHANCE 各项的 off 值 + 泊车 apeSettings 原值逐键还原（写失败仅记录）。
+    enhance_pairs = [("VAPI_apeSettingsAutopilot", "BASIC"),
+                     ("VAPI_apeSettingsAutopilotEffective", "BASIC")]
+    for _spec in EAP_ENHANCE.values():
+        enhance_pairs.extend(_spec.get("off") or [])
+    enh_sh = "; ".join("%s %s %s >/dev/null 2>&1 || echo SKIP:%s" % (SDV, k, v, k)
+                       for k, v in enhance_pairs)
+    ok, o, e = ssh_ok("%s; echo __ENHDONE__" % enh_sh, timeout=90)
+    steps.append({"step": "兜底还原增强 sdv 键", "ok": bool(ok and "__ENHDONE__" in (o or "")),
+                  "detail": (o or e).strip()[-200:]})
 
     rok, rdet = _amd30012_restore()
     steps.append({"step": "还原 AMD 300.12 QtCar 重启补丁", "ok": rok,
