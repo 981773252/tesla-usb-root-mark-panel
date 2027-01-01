@@ -49,6 +49,25 @@ EOF2
 chmod 600 /home/tesla/.ssh/sshd_tesla.conf
 chown -R tesla:tesla /home/tesla/.ssh
 
+# 把诊断日志写回车机已挂载的 U 盘（用户拔盘插回电脑即可读取）
+# v1.0.18：解决「插入车机没反应 / 隧道不通」时拿不到车机侧日志的问题
+usbdump(){
+  T=/tmp/rev_diag.txt
+  { date
+    echo "== rev_res"; cat "$RES" 2>/dev/null
+    echo "== revwatch.log tail"; tail -60 "$LOG" 2>/dev/null
+    echo "== sshd_tesla.log tail"; tail -20 /tmp/sshd_tesla.log 2>/dev/null
+    echo "== listen"; /sbin/ss -lnt 2>/dev/null
+    echo "== neigh"; ip neigh 2>/dev/null
+    echo "== route"; ip route 2>/dev/null
+    echo "== mounts"; mount 2>/dev/null | grep -i -E 'usb|vfat|exfat' | head -5
+  } > "$T" 2>/dev/null
+  for V in /mnt/usb/* /media/* /Volumes/*; do
+    [ -d "$V" ] && [ -w "$V" ] || continue
+    cmp -s "$T" "$V/tesla-root-diag.txt" 2>/dev/null || cat "$T" > "$V/tesla-root-diag.txt" 2>/dev/null
+  done
+}
+
 cat > /home/tesla/revwatch.sh.new <<'EOF2'
 #!/bin/sh
 PIDFILE=/tmp/revwatch.pid
@@ -59,9 +78,25 @@ fi
 echo $$ > "$PIDFILE"
 trap 'rm -f "$PIDFILE"' EXIT
 LOG=/home/tesla/revwatch.log
+RES=/tmp/rev_res.txt
 SSH=/usr/bin/ssh
 KEY=/home/tesla/.ssh/id_rev
 CONF=/home/tesla/.ssh/sshd_tesla.conf
+usbdump(){
+  T=/tmp/rev_diag.txt
+  { date
+    echo "== rev_res"; cat "$RES" 2>/dev/null
+    echo "== revwatch.log tail"; tail -60 "$LOG" 2>/dev/null
+    echo "== sshd_tesla.log tail"; tail -20 /tmp/sshd_tesla.log 2>/dev/null
+    echo "== listen"; /sbin/ss -lnt 2>/dev/null
+    echo "== neigh"; ip neigh 2>/dev/null
+    echo "== route"; ip route 2>/dev/null
+  } > "$T" 2>/dev/null
+  for V in /mnt/usb/* /media/* /Volumes/*; do
+    [ -d "$V" ] && [ -w "$V" ] || continue
+    cmp -s "$T" "$V/tesla-root-diag.txt" 2>/dev/null || cat "$T" > "$V/tesla-root-diag.txt" 2>/dev/null
+  done
+}
 echo "=== revwatch start $(date) ===" >> "$LOG"
 while true; do
   mkdir -p /var/run/sshd
@@ -69,24 +104,27 @@ while true; do
   if ! /sbin/ss -lnt 2>/dev/null | grep -q ':2222 '; then
     /usr/sbin/sshd -f "$CONF" -E /tmp/sshd_tesla.log >> "$LOG" 2>&1
   fi
-  # 优先用 ARP 表里电脑 MAC 对应的当前 IP，再试默认网关与预置地址
+  usbdump
+  # 候选顺序：ARP 表里电脑 MAC 的当前 IP → 预置电脑 IP → 默认网关（热点网关
+  # 是手机不是电脑，放最后兜底）→ Windows 移动热点默认网关
   CAND=""
   IPMAC=$(ip neigh 2>/dev/null | awk '$5=="__PC_MAC__" {print $1}' | head -1)
   [ -n "$IPMAC" ] && CAND="$IPMAC "
+  CAND="$CAND __PC_IPS__ "
   GW=$(ip route 2>/dev/null | awk '/default/ {print $3}' | head -1)
   [ -n "$GW" ] && CAND="$CAND $GW "
-  CAND="$CAND __PC_IPS__ 192.168.137.1"
+  CAND="$CAND 192.168.137.1"
   for H in $CAND; do
     [ -n "$H" ] || continue
     echo "$(date) try $H" >> "$LOG"
     "$SSH" -N -T -i "$KEY" -p __REV_PORT__ \
       -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
       -o PreferredAuthentications=publickey -o PubkeyAuthentication=yes \
-      -o ConnectTimeout=4 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
+      -o ConnectTimeout=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
       -o ExitOnForwardFailure=yes \
       -R 127.0.0.1:2200:127.0.0.1:2222 "rev@$H" >> "$LOG" 2>&1
-    sleep 1
   done
+  usbdump
   # 日志太大就截短
   if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 120000 ]; then
     tail -200 "$LOG" > /tmp/revwatch.trim && cat /tmp/revwatch.trim > "$LOG"
@@ -107,6 +145,9 @@ fi
 sleep 1
 log "sshd2222=$(ss -lnt 2>/dev/null | grep ':2222 ' | head -1)"
 log "done $(date)"
+
+# 首次执行也把诊断写回已挂载的 U 盘（如果还在车机上）
+usbdump
 
 # 诊断回传（仅向预置电脑 IP，带 token）
 for H in __PC_IPS__; do
