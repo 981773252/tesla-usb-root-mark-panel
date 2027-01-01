@@ -1165,6 +1165,13 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
             <span class="tag" data-eap="eap_autopark">自动泊车</span>
             <span class="tag amber" data-eap="eap_vapi_gaveup" style="display:none">⚠ VAPI 被抹回·已停写（防重启循环）</span>
           </div>
+          <div class="rs-info" style="margin:10px 0 6px;font-weight:600;color:#e3e9f3">EAP 增强开关（对应 P4can 的 召唤 / 泊车 / 免确认变道 · 软件侧 sdv 等价项，随 keepalive 保持）</div>
+          <div class="rs-eap-chips" id="rsEapOpts">
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="summon_unlock">○ 召唤解锁（解除 R79）</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="no_confirm_ulc">○ 免打灯确认变道</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="speed_limit_from_signs">○ 限速标志识别</button>
+          </div>
+          <div class="rs-info" style="margin:0 0 8px">泊车：<code>FEATURE_teslaAutoparkDisabled=false</code> · <code>FEATURE_parkAssistEnabled=true</code> · <code>GUI_useAutopark2=true</code> 已随 EAP 基础开关生效（无需单独开）。</div>
           <div class="rs-actions">
             <button type="button" class="btn ghost sm" data-action="rs-eap-status" id="rsEapStatusBtn">读取现状</button>
             <button type="button" class="btn primary sm" data-action="rs-eap-apply" id="rsEapApplyBtn">启用 EAP</button>
@@ -1360,6 +1367,13 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
             <span class="tag" data-eap="eap_autopark">自动泊车</span>
             <span class="tag amber" data-eap="eap_vapi_gaveup" style="display:none">⚠ VAPI 被抹回·已停写（防重启循环）</span>
           </div>
+          <div class="rs-info" style="margin:10px 0 6px;font-weight:600;color:#e3e9f3">EAP 增强开关（对应 P4can 的 召唤 / 泊车 / 免确认变道 · 软件侧 sdv 等价项，随 keepalive 保持）</div>
+          <div class="rs-eap-chips" id="rsMkEapOpts">
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="summon_unlock">○ 召唤解锁（解除 R79）</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="no_confirm_ulc">○ 免打灯确认变道</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="speed_limit_from_signs">○ 限速标志识别</button>
+          </div>
+          <div class="rs-info" style="margin:0 0 8px">泊车：<code>FEATURE_teslaAutoparkDisabled=false</code> · <code>FEATURE_parkAssistEnabled=true</code> · <code>GUI_useAutopark2=true</code> 已随 EAP 基础开关生效（无需单独开）。</div>
           <div class="rs-actions">
             <button type="button" class="btn ghost sm" data-action="rs-mk-eap-status" id="rsMkEapStatusBtn">读取现状</button>
             <button type="button" class="btn primary sm" data-action="rs-mk-eap-apply" id="rsMkEapApplyBtn">启用 EAP</button>
@@ -3560,6 +3574,40 @@ function rsEapSetChips(flags) {
     });
   });
 }
+const RS_EAP_OPT_LABELS = { summon_unlock: "召唤解锁（解除 R79）", no_confirm_ulc: "免打灯确认变道", speed_limit_from_signs: "限速标志识别" };
+function rsEapOptRender(options) {
+  S.rs.eapOptions = Object.assign({}, S.rs.eapOptions || {}, options || {});
+  document.querySelectorAll("[data-eap-opt]").forEach((b) => {
+    const k = b.dataset.opt;
+    const on = !!S.rs.eapOptions[k];
+    b.textContent = (on ? "✓ " : "○ ") + (RS_EAP_OPT_LABELS[k] || k);
+    b.classList.toggle("primary", on);
+    b.classList.toggle("ghost", !on);
+  });
+}
+async function rsEapOptToggle(opt) {
+  if (!rsTunnelUp()) { toast("隧道未连通：先在「① U 盘 / SSH 通道」连通 SSH 隧道", "error"); return; }
+  if (S.rs.eapOptBusy) return;
+  S.rs.eapOptBusy = true;
+  const target = !(S.rs.eapOptions && S.rs.eapOptions[opt]);
+  document.querySelectorAll("[data-eap-opt]").forEach((b) => { b.disabled = true; });
+  let res = null;
+  try { res = await rsApi("/api/rootssh/eap/option", { key: opt, enabled: target }); }
+  catch (e) { res = { ok: false, msg: "请求失败：" + e }; }
+  S.rs.eapOptBusy = false;
+  document.querySelectorAll("[data-eap-opt]").forEach((b) => { b.disabled = false; });
+  if (res && res.ok) {
+    if (res.options) rsEapOptRender(res.options);
+    const txt = rsEapFmt(res);
+    rsEapRoots().forEach((r) => { if (r.out) { r.out.style.display = ""; r.out.textContent = txt; } if (r.state) r.state.textContent = res.msg || ""; });
+    toast(res.msg || "已更新 EAP 增强项", "success");
+    await rsEapStatus(true);
+  } else {
+    const msg = (res && (res.msg || res.error)) || "操作失败";
+    toast(msg, "error");
+    rsEapRoots().forEach((r) => { if (r.state) r.state.textContent = msg; });
+  }
+}
 function rsEapFmt(res) {
   if (!res) return "无响应";
   const lines = [];
@@ -3580,11 +3628,14 @@ async function rsEapStatus(silent) {
   let lines = [], errText = "";
   if (okRes) {
     rsEapSetChips(res.flags || {});
+    rsEapOptRender(res.options || {});
     const raw = res.raw || {}, f = res.flags || {};
     lines = [
       "keepalive 运行中: " + (f.eap_running ? "是" : "否") + " · 已安装: " + (f.eap_installed ? "是" : "否") + (f.eap_disabled ? " · 已停用(disabled)" : ""),
       "VAPI_autopilot: " + (raw.vapi || "—") + " · VAPI_autopilotBase: " + (raw.vbase || "—"),
       "召唤就绪: " + (raw.summon || (f.eap_summon ? "true" : "false")) + " · 自动泊车: " + (raw.autopark || (f.eap_autopark ? "true" : "false")),
+      "EAP 增强: 召唤解锁(R79)=" + (f.enh_summon_unlock ? "开" : "关") + " · 免打灯确认变道=" + (f.enh_no_confirm_ulc ? "开" : "关") + " · 限速标志=" + (f.enh_speed_limit_from_signs ? "开" : "关"),
+      "泊车相关: teslaAutoparkDisabled=" + (raw.tapd || "—") + " · useAutopark2=" + (raw.ap2 || "—") + " · parkAssist=" + (f.enh_autopark ? "就绪" : "未就绪"),
       "开机自启（fixip.sh）: " + (f.eap_hook ? "已写入" : "未写入"),
     ];
     if (res.msg) lines.push("⚠ " + res.msg);
@@ -5656,6 +5707,7 @@ function rsHandleAction(action, el) {
     case "rs-mk-eap-status": rsDoEap("status"); return true;
     case "rs-mk-eap-apply": rsEapApplyModal(); return true;
     case "rs-mk-eap-revert": rsEapRevertModal(); return true;
+    case "rs-eap-opt": rsEapOptToggle(el.dataset.opt); return true;
     case "rs-mk-asst-status": rsDoAsst("status"); return true;
     case "rs-mk-asst-apply": rsAsstApplyModal(); return true;
     case "rs-mk-asst-revert": rsAsstRevertModal(); return true;
@@ -6087,6 +6139,7 @@ function demoRsApi(path, body) {
     case "/api/rootssh/eap/status": return later(() => ({ ok: true, flags: { eap_installed: true, eap_running: true, eap_hook: true, eap_enhanced: true, eap_summon: true, eap_autopark: true, eap_vapi_gaveup: false }, raw: { vapi: "Enhanced", vbase: "Basic", summon: "true", autopark: "true" } }), 200);
     case "/api/rootssh/eap/apply": return later(() => ({ ok: true, msg: "（演示）EAP 已启用（无模块·sdv 开关法）", steps: [{ step: "summon 重启保护预检", ok: true, detail: "已匹配并挂载" }] }), 400);
     case "/api/rootssh/eap/revert": return later(() => ({ ok: true, msg: "（演示）EAP keepalive 已停用并还原原值", steps: [] }), 300);
+    case "/api/rootssh/eap/option": return later(() => ({ ok: true, msg: "（演示）EAP 增强项已切换", steps: [], options: { summon_unlock: true, no_confirm_ulc: true, speed_limit_from_signs: false } }), 200);
     case "/api/rootssh/assistant/status": return later(() => ({ ok: true, msg: "豆包语音控车：（演示）grok｜无 speechrec 特征｜car-assist run｜控车桥 未安装", flags: { assistant_doubao: false, grok_on: true, speechrec: false, car_assist_running: true, speechrec_running: false, wake_word_running: true, tts_running: true, sentry_links: false, bridge_installed: false, bridge_running: false, bridge_hook: false }, raw: { GUI_assistant: "grok", GUI_carAssistState: "Error", GUI_carAssistErrorCode: "@invalid", blast: "" } }), 200);
     case "/api/rootssh/assistant/apply": return later(() => ({ ok: true, msg: "（演示）豆包语音已启用：car-assist --ass=doubao，控车桥已在跑", steps: [{ step: "检查 /var/etc/features 可写", ok: true, detail: "ok" }] }), 400);
     case "/api/rootssh/assistant/revert": return later(() => ({ ok: true, msg: "（演示）已还原 grok 开关、删除 speechrec 特征、停掉并卸载控车桥", steps: [] }), 300);
@@ -6150,7 +6203,7 @@ function mockState() {
   }];
   return {
     ok: true,
-    app: { name: "Tesla USB Root", version: "1.0.12", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
+    app: { name: "Tesla USB Root", version: "1.0.16", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
     platform: "darwin", platform_label: "macOS · 演示数据", running_as_root: false,
     elevation: { can_write: true, method: "demo", label: "演示模式 · 模拟管理员授权" },
     fixed_in: "2026.38.5.13", tested_in: "2026.26.6.5 / 2026.26.200.11 / 2026.26.300.12",
