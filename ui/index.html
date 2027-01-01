@@ -1165,11 +1165,14 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
             <span class="tag" data-eap="eap_autopark">自动泊车</span>
             <span class="tag amber" data-eap="eap_vapi_gaveup" style="display:none">⚠ VAPI 被抹回·已停写（防重启循环）</span>
           </div>
-          <div class="rs-info" style="margin:10px 0 6px;font-weight:600;color:#e3e9f3">EAP 增强开关（对应 P4can 的 召唤 / 泊车 / 免确认变道 · 软件侧 sdv 等价项，随 keepalive 保持）</div>
+          <div class="rs-info" style="margin:10px 0 6px;font-weight:600;color:#e3e9f3">EAP 增强开关（对应 P4can 的 召唤 / 泊车 / 免确认变道 + Advanced-eap-eu-unlock 的 EU 解锁 / TLSSC / 变道 MadMax · 软件侧 sdv 等价项，随 keepalive 保持）</div>
           <div class="rs-eap-chips" id="rsEapOpts">
             <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="summon_unlock">○ 召唤解锁（解除 R79）</button>
             <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="no_confirm_ulc">○ 免打灯确认变道</button>
             <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="speed_limit_from_signs">○ 限速标志识别</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="eu_unlock">○ EU 解锁（R79 + 打灯即变道）</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="tlscc">○ TLSSC 交通灯控制</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="lc_madmax">○ 变道 MadMax</button>
           </div>
           <div class="rs-info" style="margin:0 0 8px">泊车：<code>FEATURE_teslaAutoparkDisabled=false</code> · <code>FEATURE_parkAssistEnabled=true</code> · <code>GUI_useAutopark2=true</code> 已随 EAP 基础开关生效（无需单独开）。</div>
           <div class="rs-actions">
@@ -1367,11 +1370,14 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
             <span class="tag" data-eap="eap_autopark">自动泊车</span>
             <span class="tag amber" data-eap="eap_vapi_gaveup" style="display:none">⚠ VAPI 被抹回·已停写（防重启循环）</span>
           </div>
-          <div class="rs-info" style="margin:10px 0 6px;font-weight:600;color:#e3e9f3">EAP 增强开关（对应 P4can 的 召唤 / 泊车 / 免确认变道 · 软件侧 sdv 等价项，随 keepalive 保持）</div>
+          <div class="rs-info" style="margin:10px 0 6px;font-weight:600;color:#e3e9f3">EAP 增强开关（对应 P4can 的 召唤 / 泊车 / 免确认变道 + Advanced-eap-eu-unlock 的 EU 解锁 / TLSSC / 变道 MadMax · 软件侧 sdv 等价项，随 keepalive 保持）</div>
           <div class="rs-eap-chips" id="rsMkEapOpts">
             <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="summon_unlock">○ 召唤解锁（解除 R79）</button>
             <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="no_confirm_ulc">○ 免打灯确认变道</button>
             <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="speed_limit_from_signs">○ 限速标志识别</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="eu_unlock">○ EU 解锁（R79 + 打灯即变道）</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="tlscc">○ TLSSC 交通灯控制</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-opt" data-opt="lc_madmax">○ 变道 MadMax</button>
           </div>
           <div class="rs-info" style="margin:0 0 8px">泊车：<code>FEATURE_teslaAutoparkDisabled=false</code> · <code>FEATURE_parkAssistEnabled=true</code> · <code>GUI_useAutopark2=true</code> 已随 EAP 基础开关生效（无需单独开）。</div>
           <div class="rs-actions">
@@ -3574,7 +3580,7 @@ function rsEapSetChips(flags) {
     });
   });
 }
-const RS_EAP_OPT_LABELS = { summon_unlock: "召唤解锁（解除 R79）", no_confirm_ulc: "免打灯确认变道", speed_limit_from_signs: "限速标志识别" };
+const RS_EAP_OPT_LABELS = { summon_unlock: "召唤解锁（解除 R79）", no_confirm_ulc: "免打灯确认变道", speed_limit_from_signs: "限速标志识别", eu_unlock: "EU 解锁（R79 + 打灯即变道）", tlscc: "TLSSC 交通灯控制", lc_madmax: "变道 MadMax" };
 function rsEapOptRender(options) {
   S.rs.eapOptions = Object.assign({}, S.rs.eapOptions || {}, options || {});
   document.querySelectorAll('[data-action="rs-eap-opt"]').forEach((b) => {
@@ -3635,7 +3641,8 @@ async function rsEapStatus(silent) {
       "VAPI_autopilot: " + (raw.vapi || "—") + " · VAPI_autopilotBase: " + (raw.vbase || "—"),
       "召唤就绪: " + (raw.summon || (f.eap_summon ? "true" : "false")) + " · 自动泊车: " + (raw.autopark || (f.eap_autopark ? "true" : "false")),
       "EAP 增强: 召唤解锁(R79)=" + (f.enh_summon_unlock ? "开" : "关") + " · 免打灯确认变道=" + (f.enh_no_confirm_ulc ? "开" : "关") + " · 限速标志=" + (f.enh_speed_limit_from_signs ? "开" : "关"),
-      "泊车相关: teslaAutoparkDisabled=" + (raw.tapd || "—") + " · useAutopark2=" + (raw.ap2 || "—") + " · parkAssist=" + (f.enh_autopark ? "就绪" : "未就绪"),
+      "EU 解锁: 打灯即变道请求=" + (raw.alcreq || "—") + " · TLSSC=" + (raw.tlscc || "—") + " · 盲区策略=" + (raw.ulcbs || "—"),
+      "泊车相关: teslaAutoparkDisabled=" + (raw.tapd || "—") + " · useAutopark2=" + (raw.ap2 || "—") + " · apeSettingsAutopilot=" + (raw.ape || "—") + " · parkAssist=" + (f.enh_autopark ? "就绪" : "未就绪"),
       "开机自启（fixip.sh）: " + (f.eap_hook ? "已写入" : "未写入"),
     ];
     if (res.msg) lines.push("⚠ " + res.msg);
@@ -6203,7 +6210,7 @@ function mockState() {
   }];
   return {
     ok: true,
-    app: { name: "Tesla USB Root", version: "1.0.16", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
+    app: { name: "Tesla USB Root", version: "1.0.17", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
     platform: "darwin", platform_label: "macOS · 演示数据", running_as_root: false,
     elevation: { can_write: true, method: "demo", label: "演示模式 · 模拟管理员授权" },
     fixed_in: "2026.38.5.13", tested_in: "2026.26.6.5 / 2026.26.200.11 / 2026.26.300.12",

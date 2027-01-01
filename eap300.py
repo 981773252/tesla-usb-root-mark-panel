@@ -126,12 +126,17 @@ EAP_OPTIONAL = [
     ("speed_limit_from_signs", "FEATURE_enableSpeedLimitFromSigns", "true"),
 ]
 
-# EAP 增强开关：对应 baicyber/P4can-No-Reboot 的 召唤 / 泊车 / 免确认变道 三项。
-# 该仓库是 CAN 硬件盒子（往 0x293 / 0x3F8 / 0x3FD 注入改写帧），无法照搬进纯软件补丁；
-# 这里用同一功能的「车机侧 sdv DataValue 等价项」实现，随 keepalive 一起保持，可在面板单独开关。
-#   summon_unlock  ← P4can R79 固定策略（bit19=0 / bit47=1 / SmartSummonOnly）软件等价
-#   no_confirm_ulc ← P4can 打灯变道 / EAP 增强 的软件等价（免打灯确认变道）
-#   autopark       ← 泊车：EAP 基础开关之外再补 park 相关位（默认随 EAP 开）
+# EAP 增强开关：对应 baicyber/P4can-No-Reboot + 06066060606060/Advanced-eap-eu-unlock
+# 的 召唤 / 泊车 / 免确认变道 / EU 解锁 / TLSSC / 变道激进策略。
+# 这两个参考库都是 CAN 硬件盒子（往 0x293 / 0x3F8 / 0x3FD / 0x331 / 0x249 / 0x3C2 注入改写帧），
+# 无法照搬进纯软件补丁；这里用同一功能的「车机侧 sdv DataValue 等价项」实现，随 keepalive 一起保持，
+# 可在面板单独开关。逐项对应：
+#   summon_unlock  ← P4can R79 固定策略 / EU 0x3FD bit19=0 + bit47=1（hardCoreSummon）
+#   no_confirm_ulc ← P4can 打灯变道 / EU 0x3F8/0x3FD 免确认变道（FEATURE_dasNoConfirmULC + GUI_ulcStalkConfirm=false）
+#   autopark       ← 泊车：EAP 基础开关 + VAPI_apeSettingsAutopilot（AP 包级别）拉到 ENHANCED
+#   eu_unlock      ← EU 解锁：R79 限制解除 + GUI_autoLaneChangeOnRequest=true（打灯即请求变道）
+#   tlscc          ← EU 0x3FD bit38/39（TLSSC 交通灯/停止标志控制）→ GUI_fsdStopsControlEnable=true
+#   lc_madmax      ← EU 0x3F8 bit52-53 盲区策略 MadMax + 速度档 MadMax（更大横向加速度/更激进变道）
 EAP_ENHANCE = {
     "summon_unlock": {
         "label": "召唤解锁（解除 R79 限制）",
@@ -152,7 +157,9 @@ EAP_ENHANCE = {
         "label": "自动泊车",
         "on": [("FEATURE_teslaAutoparkDisabled", "false"),
                ("FEATURE_parkAssistEnabled", "true"),
-               ("GUI_useAutopark2", "true")],
+               ("GUI_useAutopark2", "true"),
+               ("VAPI_apeSettingsAutopilot", "ENHANCED"),
+               ("VAPI_apeSettingsAutopilotEffective", "ENHANCED")],
         "off": [("FEATURE_teslaAutoparkDisabled", "false"),
                 ("FEATURE_parkAssistEnabled", "true"),
                 ("GUI_useAutopark2", "true")],
@@ -161,6 +168,28 @@ EAP_ENHANCE = {
         "label": "限速标志识别",
         "on": [("FEATURE_enableSpeedLimitFromSigns", "true")],
         "off": [("FEATURE_enableSpeedLimitFromSigns", "false")],
+    },
+    "eu_unlock": {
+        "label": "EU 解锁（R79 + 打灯即变道请求）",
+        "on": [("FEATURE_disableR79Restrictions", "true"),
+               ("GUI_applyEceR79", "false"),
+               ("GUI_autoLaneChangeOnRequest", "true"),
+               ("FEATURE_dasNoConfirmULCEnabled", "true"),
+               ("GUI_ulcStalkConfirm", "false"),
+               ("GUI_ulcOffHighway", "false")],
+        "off": [("GUI_autoLaneChangeOnRequest", "false")],
+    },
+    "tlscc": {
+        "label": "TLSSC 交通灯/停止标志控制",
+        "on": [("GUI_fsdStopsControlEnable", "true")],
+        "off": [("GUI_fsdStopsControlEnable", "false")],
+    },
+    "lc_madmax": {
+        "label": "变道 MadMax（盲区/速度策略）",
+        "on": [("GUI_ulcBlindSpotConfig", "MadMax"),
+               ("GUI_ulcSpeedConfig", "MadMax")],
+        "off": [("GUI_ulcBlindSpotConfig", "Aggressive"),
+                ("GUI_ulcSpeedConfig", "Average")],
     },
 }
 
@@ -257,8 +286,11 @@ once() {
       case "$ck" in
         summon_unlock) setdv FEATURE_disableR79Restrictions true; setdv GUI_hardCoreSummon true; setdv GUI_applyEceR79 false;;
         no_confirm_ulc) setdv FEATURE_dasNoConfirmULCEnabled true; setdv GUI_ulcStalkConfirm false;;
-        autopark) setdv FEATURE_teslaAutoparkDisabled false; setdv FEATURE_parkAssistEnabled true; setdv GUI_useAutopark2 true;;
+        autopark) setdv FEATURE_teslaAutoparkDisabled false; setdv FEATURE_parkAssistEnabled true; setdv GUI_useAutopark2 true; setdv VAPI_apeSettingsAutopilot ENHANCED; setdv VAPI_apeSettingsAutopilotEffective ENHANCED;;
         speed_limit_from_signs) setdv FEATURE_enableSpeedLimitFromSigns true;;
+        eu_unlock) setdv FEATURE_disableR79Restrictions true; setdv GUI_applyEceR79 false; setdv GUI_autoLaneChangeOnRequest true; setdv FEATURE_dasNoConfirmULCEnabled true; setdv GUI_ulcStalkConfirm false; setdv GUI_ulcOffHighway false;;
+        tlscc) setdv GUI_fsdStopsControlEnable true;;
+        lc_madmax) setdv GUI_ulcBlindSpotConfig MadMax; setdv GUI_ulcSpeedConfig MadMax;;
       esac
     done < "$CONF"
   fi
@@ -395,6 +427,10 @@ def status():
         "echo \"tapd=$(%s 2>/dev/null | grep -E '^FEATURE_teslaAutoparkDisabled,' | head -1 | cut -d, -f2)\";"
         "echo \"ap2=$(%s 2>/dev/null | grep -E '^GUI_useAutopark2,' | head -1 | cut -d, -f2)\";"
         "echo \"slfs=$(%s 2>/dev/null | grep -E '^FEATURE_enableSpeedLimitFromSigns,' | head -1 | cut -d, -f2)\";"
+        "echo \"alcreq=$(%s 2>/dev/null | grep -E '^GUI_autoLaneChangeOnRequest,' | head -1 | cut -d, -f2)\";"
+        "echo \"tlscc=$(%s 2>/dev/null | grep -E '^GUI_fsdStopsControlEnable,' | head -1 | cut -d, -f2)\";"
+        "echo \"ulcbs=$(%s 2>/dev/null | grep -E '^GUI_ulcBlindSpotConfig,' | head -1 | cut -d, -f2)\";"
+        "echo \"ape=$(%s 2>/dev/null | grep -E '^VAPI_apeSettingsAutopilot,' | head -1 | cut -d, -f2)\";"
         "echo \"vretry=$(cat %s/.vapi.retry 2>/dev/null)\";"
         "echo \"vgaveup=$([ -f %s/.vapi.gaveup ] && echo yes || echo no)\";"
         "echo \"vbase=$(%s 2>/dev/null | grep -E '^VAPI_autopilotBase,' | head -1 | cut -d, -f2)\";"
@@ -402,6 +438,7 @@ def status():
     ) % (EAP_DIR, EAP_SH, EAP_DISABLED, "eap-keepalive", FIXIP,
          EAP_PID, EAP_PID, LDVS, LDVS, LDVS,
          LDVS, LDVS, LDVS, LDVS, LDVS, LDVS, LDVS,
+         LDVS, LDVS, LDVS, LDVS,
          EAP_DIR, EAP_DIR, LDVS)
     ok, o, e = ssh_ok(cmd, timeout=40)
     if not ok or "__B__" not in (o or ""):
@@ -426,16 +463,24 @@ def status():
         # VAPI_autopilot 被网关反复抹回 → keepalive 已按退避停手（避免 QtCar 重启循环）
         "eap_vapi_gaveup": (d.get("vgaveup") or "") == "yes",
         "eap_vapi_retry": int(nretry) if nretry.isdigit() else 0,
-        # EAP 增强（P4can 等价）：召唤解锁 / 免打灯确认变道 / 自动泊车 / 限速标志识别
+        # EAP 增强（P4can / Advanced-eap-eu-unlock 等价）：召唤解锁 / 免打灯确认变道 / 自动泊车 / 限速标志识别
         "enh_summon_unlock": (d.get("r79") == "true" and d.get("hcs") == "true"),
         "enh_no_confirm_ulc": (d.get("nc") == "true" and d.get("usc") == "false"),
         "enh_autopark": (d.get("tapd") == "false" and d.get("ap2") == "true"),
         "enh_speed_limit_from_signs": (d.get("slfs") == "true"),
+        # EU 解锁 / TLSSC / 变道 MadMax（Advanced-eap-eu-unlock 的 sdv 等价项）
+        "enh_eu_unlock": (d.get("r79") == "true" and d.get("alcreq") == "true" and d.get("nc") == "true"),
+        "enh_tlscc": (d.get("tlscc") == "true"),
+        "enh_lc_madmax": (d.get("ulcbs") == "MadMax"),
     }
     options = {
         "summon_unlock": flags["enh_summon_unlock"],
         "no_confirm_ulc": flags["enh_no_confirm_ulc"],
+        "autopark": flags["enh_autopark"],
         "speed_limit_from_signs": flags["enh_speed_limit_from_signs"],
+        "eu_unlock": flags["enh_eu_unlock"],
+        "tlscc": flags["enh_tlscc"],
+        "lc_madmax": flags["enh_lc_madmax"],
     }
     out = {"ok": True, "flags": flags, "raw": d, "options": options}
     if flags["eap_vapi_gaveup"]:
@@ -517,7 +562,8 @@ def apply(do_autostart=True):
            "printf '%%s' %s | base64 -d > %s && echo ok"
            % (EAP_DIR, _q(_b64(ka)), EAP_SH, EAP_SH, EAP_DISABLED,
               EAP_DIR, EAP_DIR, EAP_DIR,
-              _q(_b64("summon_unlock=true\nno_confirm_ulc=true\nautopark=true\nspeed_limit_from_signs=false\n")), EAP_CONF))
+              _q(_b64("summon_unlock=true\nno_confirm_ulc=true\nautopark=true\nspeed_limit_from_signs=false\n"
+                      "eu_unlock=true\ntlscc=false\nlc_madmax=false\n")), EAP_CONF))
     ok, o, e = ssh_ok(cmd, timeout=60)
     steps.append({"step": "写入 eap-keepalive.sh / eap.conf", "ok": ok and "ok" in (o or ""),
                   "detail": (o or e).strip()[-200:]})
