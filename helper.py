@@ -596,6 +596,43 @@ def cmd_reformat(args) -> dict:
     return result
 
 
+def _lvm_adapter():
+    """导入参考库 300.12 LVM 引擎适配层（与在线工具共用密钥与 HTTP token）。"""
+    import sys
+    root = str(Path(__file__).resolve().parent)
+    for p in (os.path.join(root, "lvm300"), root):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import adapter  # noqa: PLC0415
+    return adapter
+
+
+def cmd_lvm_write(args) -> dict:
+    ad = _lvm_adapter()
+    ips = (args.ips or "").split()
+    try:
+        return ad.write_device(args.device, ips, args.port, args.chip, args.agent,
+                               args.cmd, args.cid, args.trigger)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "msg": "LVM 写盘异常：%s" % exc}
+
+
+def cmd_lvm_inspect(args) -> dict:
+    ad = _lvm_adapter()
+    try:
+        return ad.inspect_device(args.device)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "msg": "LVM 盘检查异常：%s" % exc}
+
+
+def cmd_lvm_send_cmd(args) -> dict:
+    ad = _lvm_adapter()
+    try:
+        return ad.send_cmd(args.device, args.cmd, args.cid)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "msg": "写入邮箱命令异常：%s" % exc}
+
+
 def _write_result(result_file: str, result: dict) -> None:
     if not result_file:
         return
@@ -642,6 +679,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_reformat.add_argument("--disk", default="")
     p_reformat.add_argument("--confirm-phrase", default="")
     p_reformat.add_argument("--result-file", default="")
+
+    # 300.12 LVM 触发盘（128 MiB 整盘写 / 只读检查 / 扇区邮箱发命令）
+    p_lvm_w = sub.add_parser("lvm-write", help="300.12 LVM 触发盘：整盘写 128 MiB（会清空 U 盘）")
+    p_lvm_w.add_argument("--device", required=True)
+    p_lvm_w.add_argument("--ips", default="")
+    p_lvm_w.add_argument("--port", type=int, default=2222)
+    p_lvm_w.add_argument("--chip", default="amd", choices=("amd", "atom"))
+    p_lvm_w.add_argument("--agent", default="ssh", choices=("ssh", "sector"))
+    p_lvm_w.add_argument("--cmd", default="id; uname -a")
+    p_lvm_w.add_argument("--cid", type=int, default=1)
+    p_lvm_w.add_argument("--trigger", action="store_true")
+    p_lvm_w.add_argument("--result-file", default="")
+
+    p_lvm_i = sub.add_parser("lvm-inspect", help="只读检查 300.12 LVM 触发盘（含扇区邮箱输出）")
+    p_lvm_i.add_argument("--device", required=True)
+    p_lvm_i.add_argument("--result-file", default="")
+
+    p_lvm_c = sub.add_parser("lvm-send-cmd", help="往 300.12 扇区邮箱 LBA 131200 写命令")
+    p_lvm_c.add_argument("--device", required=True)
+    p_lvm_c.add_argument("--cmd", required=True)
+    p_lvm_c.add_argument("--cid", type=int, default=None)
+    p_lvm_c.add_argument("--result-file", default="")
     return parser
 
 
@@ -656,6 +715,12 @@ def main(argv=None) -> int:
             result = cmd_inspect(args)
         elif args.command == "reformat":
             result = cmd_reformat(args)
+        elif args.command == "lvm-write":
+            result = cmd_lvm_write(args)
+        elif args.command == "lvm-inspect":
+            result = cmd_lvm_inspect(args)
+        elif args.command == "lvm-send-cmd":
+            result = cmd_lvm_send_cmd(args)
         else:
             result = cmd_dismount(args)
     except Exception as exc:  # noqa: BLE001 - 任何异常都要落到 result 文件里

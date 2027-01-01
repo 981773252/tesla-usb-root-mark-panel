@@ -656,6 +656,14 @@ select.text-input{font-family:inherit;font-size:12.5px;appearance:none;cursor:po
 .rs-statelegend .lg-on i{background:#3ce092;box-shadow:0 0 6px rgba(60,224,146,.7)}
 .rs-statelegend .lg-off i{background:#f2b53f;box-shadow:0 0 6px rgba(242,181,63,.6)}
 .rs-cfg-appbox{border:1px solid rgba(109,179,255,.28);background:rgba(47,123,255,.06);border-radius:14px;padding:12px 14px;margin-bottom:12px}
+.rs-fold{margin-top:14px;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:0 14px;background:rgba(255,255,255,.015)}
+.rs-fold>summary{cursor:pointer;padding:12px 0;font-size:12.5px;font-weight:600;color:#e3e9f3;list-style:none;display:flex;align-items:center;gap:8px}
+.rs-fold>summary::-webkit-details-marker{display:none}
+.rs-fold>summary::before{content:"\25B8";color:#8fb8ff;font-size:12px;transition:transform .15s ease;display:inline-block}
+.rs-fold[open]>summary::before{transform:rotate(90deg)}
+.rs-fold-body{padding-bottom:14px}
+.rs-eap-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.rs-eap-chips .tag{font-size:11.5px}
 
 </style>
 </head>
@@ -1001,6 +1009,39 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
             <div id="rsInspectBox" class="rs-code-out hidden"></div>
           </section>
 
+          <section class="card" id="rsLvmCard">
+            <div class="card-head">
+              <div class="card-title"><span class="step">2b</span><div><h2>300.12 车机 · LVM 触发盘</h2><p>2026.26.300.12 车机走 LVM 触发链（PV 元数据 → LBA0 加载器 → LBA 131072 代理），与上面 200.11 的 REMOVE_CMD 末扇区链是两条独立的路：U 盘只能二选一（整盘被认成 LVM2_member 就不再是 isw_raid_member）。整盘写入 128 MiB 镜像，会清空该 U 盘原有文件（专用盘，≥ 128 MiB）。</p></div></div>
+            </div>
+            <div class="rs-form-row">
+              <label class="field"><span>车机芯片 <em>选错芯片 = pvscan 读完元数据就退出（不执行加载器）</em></span>
+                <select id="rsLvmChip" class="text-input">
+                  <option value="amd">AMD（Ryzen · infoz）</option>
+                  <option value="atom">Atom（Intel MCU2 · ice）</option>
+                </select>
+              </label>
+              <label class="field"><span>代理 <em>扇区邮箱版插车 10 秒 → 拔回电脑 →「LVM 盘检查」看输出区</em></span>
+                <select id="rsLvmAgent" class="text-input">
+                  <option value="ssh">SSH 反连（需本机 HTTP 8000 + 2222）</option>
+                  <option value="sector">扇区邮箱（预埋 id; uname -a，免网络）</option>
+                  <option value="trigger">扇区邮箱 + 预埋触发命令（拉 fixip.sh）</option>
+                </select>
+              </label>
+            </div>
+            <div class="rs-form-row" style="margin-top:10px">
+              <label class="field"><span>扇区邮箱命令 <em>仅扇区邮箱模式用：写进 LBA 131200，插车 10 秒后拔回点「LVM 盘检查」看输出</em></span>
+                <input id="rsLvmCmd" class="text-input" type="text" spellcheck="false" autocomplete="off" value="id; uname -a" placeholder="例如：id; uname -a">
+              </label>
+            </div>
+            <div class="rs-actions">
+              <button type="button" class="btn primary sm" data-action="rs-lvm-make" id="rsLvmMakeBtn">制作 300.12 LVM 触发盘（整盘写）</button>
+              <button type="button" class="btn ghost sm" data-action="rs-lvm-inspect" id="rsLvmInspectBtn">LVM 盘检查</button>
+              <button type="button" class="btn ghost sm" data-action="rs-lvm-send-cmd" id="rsLvmSendBtn" title="扇区邮箱模式下，往 LBA 131200 写一条新命令（≤510B）">扇区邮箱发命令</button>
+            </div>
+            <div class="rs-info">镜像里的 <code>REV_HOSTS</code> 用上面选中的网卡 IP（换 Wi-Fi 要重做）；点「制作」会二次确认并弹管理员授权。<b>200.11 及以下</b>用上面第 2 / 3 步的末扇区 U 盘；<b>300.12</b> 用本区（2b）LVM 触发盘。</div>
+            <pre id="rsLvmOut" class="rs-terminal rs-apps-out" style="display:none"></pre>
+          </section>
+
           <section class="card">
             <div class="card-head">
               <div class="card-title"><span class="step">3</span><div><h2>一键操作</h2><p>一键制作 = 启动 HTTP / 反向 SSH 服务 + 把触发命令写入所选 U 盘（写入时弹管理员授权）</p></div></div>
@@ -1113,6 +1154,28 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
         <div class="rs-info" style="margin-top:14px;font-weight:600;color:#e3e9f3">◆ 功能仓库图文模块（每张卡都能一键安装 / 删除回退）</div>
         <div id="rsRepoVisualGrid" class="rs-appgrid"></div>
 
+        <div class="rs-cfg-appbox" id="rsEapBox" style="margin-top:14px">
+          <div class="rs-info" style="margin:0 0 8px;font-weight:600;color:#e3e9f3">◆ EAP 无模块（sdv 开关法 · 200.11 / AMD 300.12 均可用）</div>
+          <div class="rs-info" style="margin:0 0 8px">原理：非 AMD 300.12 需先在「功能仓库图文模块」安装「智能召唤距离」并确认挂载（配置变化不自动重启）；常驻 keepalive 每 5 秒核对写回（网关上报会回落 Basic），开机自启挂在 <code>/home/tesla/fixip.sh</code>。刻意不碰 FSD 专属开关（实测会 DAS_autopilotState=Unavailable）。</div>
+          <div class="rs-eap-chips" id="rsEapChips">
+            <span class="tag" data-eap="eap_running">keepalive 运行中</span>
+            <span class="tag" data-eap="eap_enhanced">VAPI Enhanced</span>
+            <span class="tag" data-eap="eap_hook">开机自启</span>
+            <span class="tag" data-eap="eap_summon">召唤就绪</span>
+            <span class="tag" data-eap="eap_autopark">自动泊车</span>
+            <span class="tag amber" data-eap="eap_vapi_gaveup" style="display:none">⚠ VAPI 被抹回·已停写（防重启循环）</span>
+          </div>
+          <div class="rs-actions">
+            <button type="button" class="btn ghost sm" data-action="rs-eap-status" id="rsEapStatusBtn">读取现状</button>
+            <button type="button" class="btn primary sm" data-action="rs-eap-apply" id="rsEapApplyBtn">启用 EAP</button>
+            <button type="button" class="btn ghost sm" data-action="rs-eap-revert" id="rsEapRevertBtn">停用并还原</button>
+            <span id="rsEapState" class="rs-info" style="margin:0"></span>
+          </div>
+          <pre id="rsEapOut" class="rs-terminal rs-apps-out" style="margin-top:8px;display:none"></pre>
+        </div>
+        <details class="rs-fold" id="rsAppsAdvanced">
+          <summary>高级手动开关（应用商店 · CarPlay AllPlay · 红果 · 远光灯 · 实时摄像头 · SR 增强 · WiFi 热点 · 分屏地图 UI）</summary>
+          <div class="rs-fold-body">
         <div class="rs-info" style="margin-top:14px;font-weight:600;color:#e3e9f3">① 应用商店 PlaidBox · appstore.hub / root.cockpit / sys.hud / tesla.toolbox / tailscale.vpn / zerotier.one</div>
         <div class="rs-actions">
           <button type="button" class="btn primary sm" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-apps.sh appstore on">启用商店</button>
@@ -1180,6 +1243,8 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
           <button type="button" class="btn ghost sm" data-action="rs-app-remove" data-id="mapui" data-name="分屏导航地图 UI" data-cmd="sh /home/tesla/map-ui-install.sh off">卸载地图 UI</button>
           <button type="button" class="btn ghost sm" data-action="rs-apps-run" data-cmd="sh /home/tesla/map-ui-install.sh status">状态</button>
         </div>
+          </div>
+        </details>
         <pre id="rsAppsOut" class="rs-terminal rs-apps-out"></pre>
         <div class="rs-info">命令经「① U 盘 / SSH 通道」在车机上执行，输出实时显示；总控脚本在 <code>/home/tesla/mark-apps.sh</code>（重启不丢）。「刷新 UI/图标」「一键刷新图标」「重启车机 UI」需车辆处于 P 挡；CarPlay 重新部署会重启 QtCar 约 20 秒，图标和配对状态可能需要重新配对。</div>
       </section>
@@ -3281,6 +3346,213 @@ function rsRenderChannel() {
   if (op) op.innerHTML = S.rs.opText ? rsH(S.rs.opText) : (rsTunnelUp() ? '车机隧道 2200 已连通，可以点「进入 Root SSH」或直接使用 ②~⑤ 页。' : '提示：先点「一键制作 U 盘并启动 SSH」，再到车机上插拔 U 盘完成触发。');
   const refreshBtns = ["#rsNicRefreshBtn", "#rsDiskRefreshBtn"];
   refreshBtns.forEach((id) => { const el = $(id); if (el) el.disabled = busy; });
+  rsLvmRender();
+}
+
+/* ---------- 2b. 300.12 车机 · LVM 触发盘（整盘 128 MiB，参考库 SZK01010101010101/tesla-rootssh） ---------- */
+function rsLvmState() {
+  if (!S.rs.lvm) S.rs.lvm = { chip: "amd", agent: "ssh", busy: false, out: "" };
+  return S.rs.lvm;
+}
+function rsLvmRender() {
+  const l = rsLvmState();
+  const chipSel = $("#rsLvmChip"), agentSel = $("#rsLvmAgent");
+  if (chipSel && chipSel.value !== l.chip) chipSel.value = l.chip;
+  if (agentSel && agentSel.value !== l.agent) agentSel.value = l.agent;
+  const busy = !!l.busy || !!S.rs.opBusy;
+  const nic = rsSelectedNic(), dev = rsSelectedDisk();
+  const setDis = (id, v) => { const el = $(id); if (el) el.disabled = !!v; };
+  setDis("#rsLvmMakeBtn", busy || !nic || !dev);
+  setDis("#rsLvmInspectBtn", busy || !dev);
+  setDis("#rsLvmSendBtn", busy || !dev);
+  setDis("#rsLvmChip", busy);
+  setDis("#rsLvmAgent", busy);
+  const out = $("#rsLvmOut");
+  if (out) { out.style.display = l.out ? "" : "none"; out.textContent = l.out || ""; }
+}
+function rsLvmOpenMakeModal() {
+  const l = rsLvmState(), nic = rsSelectedNic(), dev = rsSelectedDisk();
+  if (!nic) { toast("请先选择网卡 / 刷新网卡", "error"); return; }
+  if (!dev) { toast("请先插入并选择 U 盘", "error"); return; }
+  const st = rsState();
+  const chipTxt = l.chip === "atom" ? "Atom（Intel MCU2 · ice）" : "AMD（Ryzen · infoz）";
+  const agentTxt = {
+    ssh: "SSH 反连（需本机 HTTP " + (st.http_port || 8000) + " + 反向 SSH " + (st.rev_port || 2222) + "）",
+    sector: "扇区邮箱（预埋 id; uname -a，免网络）",
+    trigger: "扇区邮箱 + 预埋触发命令（拉 fixip.sh）",
+  }[l.agent] || l.agent;
+  S.modal = {
+    type: "rs-confirm", kind: "rs-lvm-make", danger: true, icon: "bolt",
+    title: "制作 300.12 LVM 触发盘？（整盘写 128 MiB，会清空 U 盘）",
+    desc: "300.12 车机走 LVM 触发链：整盘写入 128 MiB 镜像（LBA0 加载器 + LBA 131072 代理 + 扇区邮箱），该 U 盘原有文件会全部清空。",
+    confirmLabel: "确认整盘写入",
+    bodyHtml:
+      '<div class="msum">' +
+        '<div><span>目标 U 盘</span><b>' + rsH(dev.name) + ' <code>' + rsH(dev.node) + '</code></b></div>' +
+        '<div><span>车机芯片</span><b>' + rsH(chipTxt) + '</b></div>' +
+        '<div><span>代理模式</span><b>' + rsH(agentTxt) + '</b></div>' +
+        '<div><span>电脑网卡</span><b>' + rsH(nic.name) + ' · <code>' + rsH(nic.ip) + '</code></b></div>' +
+        '<div><span>整盘写入</span><b class="red-text">128 MiB（会清空该 U 盘全部原有数据）</b></div>' +
+      '</div>' +
+      '<div class="mwarn">' + ic("alert", 14) + '<span>与 200.11 的 N-2 末扇区链二选一：整盘被认成 LVM2_member 后 REMOVE_CMD 不再触发。确认后弹出管理员授权；完成后插车机 USB 口等 5~10 秒再拔出。</span></div>',
+  };
+  renderModal();
+}
+async function rsDoLvmMake() {
+  const l = rsLvmState(), nic = rsSelectedNic(), dev = rsSelectedDisk();
+  if (!nic || !dev || l.busy) return;
+  l.busy = true; l.out = "正在生成 128 MiB LVM 镜像并整盘写入…（会弹出管理员授权窗口）";
+  rsLvmRender();
+  let res = null;
+  try { res = await rsApi("/api/rootssh/lvm300/write", { device_id: dev.id, nic_ip: nic.ip, chip: l.chip, agent: l.agent }); }
+  catch (e) { res = { ok: false, error: "请求失败：" + e }; }
+  l.busy = false;
+  if (res && res.ok) {
+    const r = res.result || {};
+    l.out = "✓ " + (res.message || "写入完成") + "\n" +
+      "  device=" + (r.device || dev.node) + "  hosts=" + (r.hosts || "") + "  port=" + (r.port || "") +
+      "  agent=" + (r.agent || "") + " (" + (r.agent_bytes || 0) + "B)  chip=" + (r.chip || "") + "\n" +
+      "  REV_HOSTS / 触发地址沿用上面选中的网卡 IP；换 Wi-Fi / 换 IP 后要重新制作一次。";
+    rsLog("300.12 LVM 触发盘写入成功：" + dev.name + "（" + chipTxt2(l.chip) + " / " + l.agent + "）");
+    toast("300.12 LVM 触发盘写入成功（整盘 128 MiB）", "success");
+  } else {
+    const r = (res && res.result) || {};
+    l.out = "✗ " + ((res && (res.error || res.message)) || r.msg || "写入失败");
+    toast(l.out, "error");
+  }
+  rsLvmRender();
+}
+function chipTxt2(c) { return c === "atom" ? "Atom" : "AMD"; }
+async function rsDoLvmInspect() {
+  const l = rsLvmState(), dev = rsSelectedDisk();
+  if (!dev || l.busy) return;
+  l.busy = true; l.out = "正在检查 LVM 触发盘…（只读，会弹出管理员授权窗口）";
+  rsLvmRender();
+  let res = null;
+  try { res = await rsApi("/api/rootssh/lvm300/inspect", { device_id: dev.id }); }
+  catch (e) { res = { ok: false, error: "请求失败：" + e }; }
+  l.busy = false;
+  const r = (res && res.result) || {};
+  if (res && res.ok && r.ok) {
+    const lines = [];
+    lines.push("LVM 盘检查：" + (r.model || dev.name) + " · " + (r.size_gb || "") + " GB");
+    lines.push("  是否 LVM 触发盘（LBA0 加载器）: " + (r.is_lvm_boot ? "是 · 芯片 " + (r.chip || "") : "否（不是 300.12 LVM 触发盘）"));
+    lines.push("  代理: " + (r.agent_mode === "sector" ? "扇区邮箱" : (r.agent_mode === "ssh" ? "SSH 反连" : "无")) + (r.has_agent ? "" : "（LBA 131072 无代理）"));
+    lines.push("  加载器命中标记（ran）: " + (r.ran ? "已命中（车机执行过加载器）" : "未命中（还没插过车机 / 芯片选错）"));
+    if (r.hosts) lines.push("  REV_HOSTS: " + r.hosts);
+    if (r.agent_mode === "sector") {
+      if (r.cmd) lines.push("  扇区邮箱命令: " + r.cmd);
+      if (r.status) lines.push("  扇区邮箱状态: " + r.status);
+      lines.push("  root 确认（uid=0(root)）: " + (r.root_confirmed ? "是 ✓" : "否"));
+    }
+    const out = String(r.out || "").trim();
+    if (out) lines.push("  ── 输出区 ──\n" + out);
+    l.out = lines.join("\n");
+    toast(r.is_lvm_boot ? "LVM 盘检查完成" : "该盘不是 300.12 LVM 触发盘", r.is_lvm_boot ? "success" : "warn");
+  } else {
+    l.out = "✗ " + ((res && (res.error || res.message)) || r.msg || "检查失败");
+    toast(l.out, "error");
+  }
+  rsLvmRender();
+}
+async function rsDoLvmSendCmd() {
+  const l = rsLvmState(), dev = rsSelectedDisk();
+  if (!dev || l.busy) return;
+  const inp = $("#rsLvmCmd");
+  const cmd = ((inp && inp.value) || "").trim();
+  if (!cmd) { toast("请输入要写入扇区邮箱的命令", "error"); return; }
+  l.busy = true; l.out = "正在写入扇区邮箱命令（LBA 131200）…（会弹出管理员授权窗口）";
+  rsLvmRender();
+  let res = null;
+  try { res = await rsApi("/api/rootssh/lvm300/send-cmd", { device_id: dev.id, cmd: cmd }); }
+  catch (e) { res = { ok: false, error: "请求失败：" + e }; }
+  l.busy = false;
+  const r = (res && res.result) || {};
+  if (res && res.ok && r.ok) {
+    l.out = "✓ 已写入扇区邮箱命令（id=" + (r.id || "") + "）：" + (r.cmd || cmd) + "\n  插到车机 USB 口等 8~10 秒再拔回，点「LVM 盘检查」看输出区。";
+    toast("扇区邮箱命令已写入", "success");
+  } else {
+    l.out = "✗ " + ((res && (res.error || res.message)) || r.msg || "写入失败");
+    toast(l.out, "error");
+  }
+  rsLvmRender();
+}
+
+/* ---------- EAP 无模块（sdv 开关法，移植参考库 eap_mod.py） ---------- */
+function rsEapSetChips(flags) {
+  const names = { eap_running: "keepalive 运行中", eap_enhanced: "VAPI Enhanced", eap_hook: "开机自启", eap_summon: "召唤就绪", eap_autopark: "自动泊车" };
+  $$("#rsEapChips [data-eap]").forEach((el) => {
+    const k = el.dataset.eap;
+    if (k === "eap_vapi_gaveup") { el.style.display = (flags && flags[k]) ? "" : "none"; return; }
+    const on = !!(flags && flags[k]);
+    el.className = "tag " + (on ? "green" : "");
+    el.textContent = (on ? "✓ " : "○ ") + (names[k] || k);
+  });
+}
+function rsEapFmt(res) {
+  if (!res) return "无响应";
+  const lines = [];
+  if (res.msg || res.message) lines.push((res.ok ? "✓ " : "✗ ") + (res.msg || res.message));
+  (res.steps || []).forEach((s) => lines.push("  " + (s.ok ? "[OK]" : "[!!]") + " " + (s.step || "") + (s.detail ? " · " + s.detail : "")));
+  if (res.rollback) {
+    lines.push("── 回滚 ── " + (res.rollback.msg || ""));
+    (res.rollback.steps || []).forEach((s) => lines.push("  " + (s.ok ? "[OK]" : "[!!]") + " " + (s.step || "") + (s.detail ? " · " + s.detail : "")));
+  }
+  if (!lines.length) lines.push(JSON.stringify(res));
+  return lines.join("\n");
+}
+async function rsEapStatus(silent) {
+  let res = null;
+  try { res = await rsApi("/api/rootssh/eap/status", {}); }
+  catch (e) { res = { ok: false, msg: "请求失败：" + e }; }
+  const out = $("#rsEapOut"), st = $("#rsEapState");
+  if (res && res.ok) {
+    rsEapSetChips(res.flags || {});
+    const raw = res.raw || {}, f = res.flags || {};
+    const lines = [
+      "keepalive 运行中: " + (f.eap_running ? "是" : "否") + " · 已安装: " + (f.eap_installed ? "是" : "否") + (f.eap_disabled ? " · 已停用(disabled)" : ""),
+      "VAPI_autopilot: " + (raw.vapi || "—") + " · VAPI_autopilotBase: " + (raw.vbase || "—"),
+      "召唤就绪: " + (raw.summon || (f.eap_summon ? "true" : "false")) + " · 自动泊车: " + (raw.autopark || (f.eap_autopark ? "true" : "false")),
+      "开机自启（fixip.sh）: " + (f.eap_hook ? "已写入" : "未写入"),
+    ];
+    if (res.msg) lines.push("⚠ " + res.msg);
+    if (silent) { if (st) st.textContent = res.msg || ""; }
+    else if (out) { out.style.display = ""; out.textContent = lines.join("\n"); }
+  } else {
+    if (st) st.textContent = (res && (res.msg || res.error)) || "读取 EAP 状态失败";
+    if (!silent) { if (out) { out.style.display = ""; out.textContent = "✗ " + ((res && (res.msg || res.error)) || "读取 EAP 状态失败"); } toast((res && (res.msg || res.error)) || "读取 EAP 状态失败", "error"); }
+  }
+  return res;
+}
+async function rsDoEap(action) {
+  if (!rsTunnelUp()) { toast("隧道未连通：先在「① U 盘 / SSH 通道」连通 SSH 隧道", "error"); return; }
+  if (S.rs.eapBusy) return;
+  if (action === "status") { rsEapStatus(false); return; }
+  S.rs.eapBusy = true;
+  const out = $("#rsEapOut"), st = $("#rsEapState");
+  const busyText = { apply: "正在启用 EAP（写 sdv + 起 keepalive + 挂开机自启）…", revert: "正在停用 EAP 并还原…" }[action] || "执行中…";
+  if (st) st.textContent = busyText;
+  if (out) { out.style.display = ""; out.textContent = busyText + "\n"; }
+  $$('[data-action^="rs-eap-"]').forEach((b) => { b.disabled = true; });
+  let res = null;
+  try { res = await rsApi("/api/rootssh/eap/" + action, {}); }
+  catch (e) { res = { ok: false, msg: "请求失败：" + e }; }
+  S.rs.eapBusy = false;
+  $$('[data-action^="rs-eap-"]').forEach((b) => { b.disabled = false; });
+  if (out) { out.style.display = ""; out.textContent = rsEapFmt(res); }
+  if (st) st.textContent = (res && (res.msg || res.message)) || "";
+  toast((res && res.ok) ? ((res.msg || "EAP 操作完成")) : ((res && (res.msg || res.message)) || "EAP 操作失败"), (res && res.ok) ? "success" : "error");
+  await rsEapStatus(true);
+}
+function rsEapRevertModal() {
+  S.modal = {
+    type: "rs-confirm", kind: "rs-eap-revert", danger: true, icon: "alert",
+    title: "停用 EAP 并还原原始开关值？",
+    desc: "会停止 eap-keepalive 常驻、按 original.properties 还原原值、移除 fixip.sh 里的开机自启钩子并置 disabled（AMD 300.12 同时还原重启补丁）。",
+    confirmLabel: "确认停用并还原",
+    bodyHtml: "",
+  };
+  renderModal();
 }
 
 function rsRenderLog() {
@@ -5182,6 +5454,8 @@ function rsConfirmOk() {
   else if (kind === "rs-files-revert") rsDoRevertFileExec();
   else if (kind === "rs-ai-write") rsDoAiWriteExec();
   else if (kind === "rs-app-remove") rsAppsRun(m.cmd || "");
+  else if (kind === "rs-lvm-make") rsDoLvmMake();
+  else if (kind === "rs-eap-revert") rsDoEap("revert");
 }
 
 function rsHandleAction(action, el) {
@@ -5190,6 +5464,12 @@ function rsHandleAction(action, el) {
     case "rs-refresh-nics": rsRefreshNics(); return true;
     case "rs-refresh-disks": rsRefreshDisks(); return true;
     case "rs-make": rsOpenMakeModal(); return true;
+    case "rs-lvm-make": rsLvmOpenMakeModal(); return true;
+    case "rs-lvm-inspect": rsDoLvmInspect(); return true;
+    case "rs-lvm-send-cmd": rsDoLvmSendCmd(); return true;
+    case "rs-eap-status": rsDoEap("status"); return true;
+    case "rs-eap-apply": rsDoEap("apply"); return true;
+    case "rs-eap-revert": rsEapRevertModal(); return true;
     case "rs-start": rsDoStart(); return true;
     case "rs-connect": rsDoConnect(); return true;
     case "rs-stop": rsDoStop(); return true;
@@ -5612,6 +5892,12 @@ function demoRsApi(path, body) {
       });
       return later(() => ({ ok: true, total: items.length, success: okN, failed: badN, results: results, message: "写入完成：成功 " + okN + "，失败 " + badN }), 550);
     }
+    case "/api/rootssh/lvm300/write": return later(() => ({ ok: true, message: "（演示）300.12 LVM 触发盘已写入（整盘 128 MiB）", result: { ok: true, device: "/dev/disk4", hosts: "192.168.0.22", port: 2222, agent: (body && body.agent) || "ssh", agent_bytes: 0, chip: (body && body.chip) || "amd" } }), 600);
+    case "/api/rootssh/lvm300/inspect": return later(() => ({ ok: true, result: { ok: true, model: "USB DISK", size_gb: 14.6, is_lvm_boot: true, chip: "amd", agent_mode: "ssh", has_agent: true, ran: true, hosts: "192.168.0.22" } }), 300);
+    case "/api/rootssh/lvm300/send-cmd": return later(() => ({ ok: true, result: { ok: true, id: 2, cmd: (body && body.cmd) || "" } }), 300);
+    case "/api/rootssh/eap/status": return later(() => ({ ok: true, flags: { eap_installed: true, eap_running: true, eap_hook: true, eap_enhanced: true, eap_summon: true, eap_autopark: true, eap_vapi_gaveup: false }, raw: { vapi: "Enhanced", vbase: "Basic", summon: "true", autopark: "true" } }), 200);
+    case "/api/rootssh/eap/apply": return later(() => ({ ok: true, msg: "（演示）EAP 已启用（无模块·sdv 开关法）", steps: [{ step: "summon 重启保护预检", ok: true, detail: "已匹配并挂载" }] }), 400);
+    case "/api/rootssh/eap/revert": return later(() => ({ ok: true, msg: "（演示）EAP keepalive 已停用并还原原值", steps: [] }), 300);
     default: return later(() => ({ ok: false, error: "演示模式未实现的接口：" + pathname }), 50);
   }
 }
@@ -5672,7 +5958,7 @@ function mockState() {
   }];
   return {
     ok: true,
-    app: { name: "Tesla USB Root", version: "1.0.11", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
+    app: { name: "Tesla USB Root", version: "1.0.12", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
     platform: "darwin", platform_label: "macOS · 演示数据", running_as_root: false,
     elevation: { can_write: true, method: "demo", label: "演示模式 · 模拟管理员授权" },
     fixed_in: "2026.38.5.13", tested_in: "2026.26.6.5 / 2026.26.200.11 / 2026.26.300.12",
@@ -5954,6 +6240,8 @@ function bindEvents() {
     if (!t) return;
     if (t.id === "rsNic") { S.rs.nicIp = t.value; rsRenderChannel(); }
     else if (t.id === "rsDisk") { S.rs.diskId = t.value; rsRenderChannel(); }
+    else if (t.id === "rsLvmChip") { rsLvmState().chip = t.value; rsLvmRender(); }
+    else if (t.id === "rsLvmAgent") { rsLvmState().agent = t.value; rsLvmRender(); }
     else if (t.id === "rsCfgKind") { S.rs.cfg.kind = t.value; rsRenderCfg(); }
     else if (t.id === "rsCfgMod") { S.rs.cfg.module = t.value; rsRenderCfg(); }
     else if (t.id === "rsCfgOnlyChanged") { S.rs.cfg.onlyChanged = !!t.checked; rsRenderCfg(); }

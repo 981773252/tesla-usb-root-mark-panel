@@ -13,6 +13,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -30,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 try:
     import car_kit as kit
+    import eap300
     import rootssh_kit as rsk
     import rootssh_ops as rso
     import usb_core as core
@@ -37,7 +39,7 @@ except ModuleNotFoundError as exc:
     raise SystemExit(
         "启动失败：无法导入核心模块 " + str(exc.name)
         + "。请确认程序目录完整（应含 car_kit.py / helper.py / rootssh_kit.py / "
-        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.11.zip "
+        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.12.zip "
         "完整解压后运行 INSTALL-Windows.bat；若文件确实存在，请检查 Windows "
         "安全中心是否隔离了该文件或把程序目录加入白名单。"
     )
@@ -54,7 +56,7 @@ BUNDLE_LOCK = threading.Lock()
 BUNDLE_JOBS: dict[str, dict] = {}
 APP_TOKEN_HEADER = "X-Tesla-USB-Root-Token"
 API_TOKEN = secrets.token_urlsafe(24)
-APP_VERSION = "1.0.11"
+APP_VERSION = "1.0.12"
 UPDATE_REPO = "981773252/tesla-usb-root-mark-panel"
 UPDATE_CACHE = {"at": 0.0, "data": None}
 UPDATE_LOCK = threading.Lock()
@@ -783,6 +785,135 @@ def api_rootssh_ai_write(body: dict):
 
 
 # --------------------------------------------------------------------------- #
+# 300.12 车机 · LVM 触发盘（整盘 128 MiB；逐字节移植参考库 SZK01010101010101/tesla-rootssh）
+# --------------------------------------------------------------------------- #
+def _lvm_result_file() -> Path:
+    d = Path(tempfile.gettempdir()) / "tesla_mark_panel_lvm"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / ("lvm_%s.json" % uuid.uuid4().hex[:10])
+
+
+def _lvm_device(body: dict):
+    device_id = body.get("device_id")
+    if not isinstance(device_id, str) or not device_id:
+        return None, (400, {"ok": False, "error": "请先在「① U 盘 / SSH 通道」选择要写入的 U 盘"})
+    try:
+        devices = core.enumerate_devices()
+    except Exception as exc:  # noqa: BLE001
+        return None, (500, {"ok": False, "error": f"刷新设备失败：{exc}"})
+    device = next((d for d in devices if d["id"] == device_id), None)
+    if device is None:
+        return None, (404, {"ok": False, "error": "未找到该设备，请刷新 U 盘列表后重试"})
+    if not device.get("raw_node"):
+        return None, (400, {"ok": False, "error": "设备节点无效，请重新插拔 U 盘并刷新"})
+    return device, None
+
+
+def api_rootssh_lvm300_write(body: dict):
+    """整盘写 128 MiB LVM 镜像（会清空该 U 盘）。body: device_id, nic_ip, chip=amd|atom, agent=ssh|sector|trigger"""
+    device, err = _lvm_device(body)
+    if err:
+        return err
+    nic, ip, nerr = _rootssh_nic(body.get("nic_ip"))
+    if nerr:
+        return 400, {"ok": False, "error": nerr}
+    chip = body.get("chip") if body.get("chip") in ("amd", "atom") else "amd"
+    agent = body.get("agent") if body.get("agent") in ("ssh", "sector", "trigger") else "ssh"
+    # REV_HOSTS：选中的网卡 IP 排最前，其次其他私网网卡 IP（与参考库合并顺序一致）
+    ips = [ip]
+    try:
+        for n in rsk.list_nics(force=True):
+            nip = n.get("ip") or ""
+            if nip and nip not in ips and n.get("private", True) is not False:
+                ips.append(nip)
+    except rsk.KitError:
+        pass
+    port = rsk.rev_port()
+    real_agent = "ssh" if agent == "ssh" else "sector"
+    res_file = _lvm_result_file()
+    args = ["lvm-write", "--device", device["raw_node"], "--ips", " ".join(ips),
+            "--port", str(port), "--chip", chip, "--agent", real_agent]
+    if agent == "trigger":
+        args.append("--trigger")
+    args += ["--result-file", str(res_file)]
+    if not OPS_LOCK.acquire(blocking=False):
+        return 409, {"ok": False, "error": "已有写入 / 检查操作正在进行，请稍候"}
+    try:
+        rc, message = core.run_privileged_helper(args, timeout=900)
+        result = core.read_json_file(res_file) or {}
+    finally:
+        OPS_LOCK.release()
+    ok = bool(result.get("ok"))
+    if not ok and not result.get("msg"):
+        result = {"ok": False, "msg": message or "写入失败（可能取消了管理员授权）"}
+        if "canceled" in (message or "") or "取消" in (message or ""):
+            return 400, {"ok": False, "result": result, "error": message, "canceled": True}
+    out = {"ok": ok, "result": result, "message": result.get("msg") or message or "", "ips": ips, "port": port,
+           "chip": chip, "agent": agent}
+    if ok:
+        out["message"] = ("300.12 LVM 触发盘已写入（整盘 128 MiB，芯片 %s，代理 %s）。插到车机 USB 口等 5~10 秒再拔出。"
+                          % ({"amd": "AMD（Ryzen）", "atom": "Atom（Intel MCU2）"}[chip],
+                             {"ssh": "SSH 反连", "sector": "扇区邮箱", "trigger": "扇区邮箱 + 预埋触发命令"}[agent]))
+    return (200 if ok else 500), out
+
+
+def api_rootssh_lvm300_inspect(body: dict):
+    """只读检查 300.12 LVM 触发盘（含扇区邮箱输出区）。"""
+    device, err = _lvm_device(body)
+    if err:
+        return err
+    res_file = _lvm_result_file()
+    rc, message = core.run_privileged_helper(
+        ["lvm-inspect", "--device", device["raw_node"], "--result-file", str(res_file)], timeout=180)
+    result = core.read_json_file(res_file) or {}
+    if not result.get("ok") and not result.get("msg"):
+        result = {"ok": False, "msg": message or "检查失败（可能取消了管理员授权）"}
+    return (200 if result.get("ok") else 500), {"ok": bool(result.get("ok")), "result": result,
+                                                "message": result.get("msg") or ""}
+
+
+def api_rootssh_lvm300_send_cmd(body: dict):
+    """往扇区邮箱 LBA 131200 写一条命令（≤510 字节）。"""
+    device, err = _lvm_device(body)
+    if err:
+        return err
+    cmd = body.get("cmd")
+    if not isinstance(cmd, str) or not cmd.strip():
+        return 400, {"ok": False, "error": "请输入要写入扇区邮箱的命令"}
+    if len(cmd.encode("utf-8")) > 510:
+        return 400, {"ok": False, "error": "命令太长（上限 510 字节）"}
+    res_file = _lvm_result_file()
+    args = ["lvm-send-cmd", "--device", device["raw_node"], "--cmd", cmd, "--result-file", str(res_file)]
+    cid = body.get("cid")
+    if isinstance(cid, int) and cid > 0:
+        args += ["--cid", str(cid)]
+    rc, message = core.run_privileged_helper(args, timeout=180)
+    result = core.read_json_file(res_file) or {}
+    if not result.get("ok") and not result.get("msg"):
+        result = {"ok": False, "msg": message or "发送失败（可能取消了管理员授权）"}
+    return (200 if result.get("ok") else 500), {"ok": bool(result.get("ok")), "result": result,
+                                                "message": result.get("msg") or ""}
+
+
+# --------------------------------------------------------------------------- #
+# EAP 无模块（sdv 开关法）· 移植参考库 eap_mod.py（200.11 / AMD 300.12 两路）
+# --------------------------------------------------------------------------- #
+def api_rootssh_eap_status(body: dict):
+    res = eap300.status()
+    return (200 if res.get("ok") else 400), res
+
+
+def api_rootssh_eap_apply(body: dict):
+    res = eap300.apply(do_autostart=bool(body.get("autostart", True)))
+    return (200 if res.get("ok") else 400), res
+
+
+def api_rootssh_eap_revert(body: dict):
+    res = eap300.revert()
+    return (200 if res.get("ok") else 400), res
+
+
+# --------------------------------------------------------------------------- #
 # AI 刷机助手：诊断 → 自动修复 → 重新写入（仅作用于用户明确选中的外置 U 盘）
 # --------------------------------------------------------------------------- #
 AI_FIX_HINTS = {
@@ -941,7 +1072,7 @@ def api_ai_assist(body: dict):
 
 ASSET_RELEASE_BASE = os.environ.get(
     "TESLA_ASSET_BASE_URL",
-    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.11",
+    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.12",
 )
 ASSET_CACHE = Path(os.environ.get("TESLA_ASSET_CACHE") or (Path.home() / ".tesla-mark-panel-cache"))
 LARGE_ASSETS = {
@@ -1228,6 +1359,12 @@ ROUTES = {
     "/api/rootssh/ai/test": api_rootssh_ai_test,
     "/api/rootssh/ai/match": api_rootssh_ai_match,
     "/api/rootssh/ai/write": api_rootssh_ai_write,
+    "/api/rootssh/lvm300/write": api_rootssh_lvm300_write,
+    "/api/rootssh/lvm300/inspect": api_rootssh_lvm300_inspect,
+    "/api/rootssh/lvm300/send-cmd": api_rootssh_lvm300_send_cmd,
+    "/api/rootssh/eap/status": api_rootssh_eap_status,
+    "/api/rootssh/eap/apply": api_rootssh_eap_apply,
+    "/api/rootssh/eap/revert": api_rootssh_eap_revert,
     "/api/arc10/install": api_arc10_install,
     "/api/arc10/remove": api_arc10_remove,
     "/api/car/tap": api_car_tap,
