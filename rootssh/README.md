@@ -21,11 +21,11 @@ python3 app.py --view rootssh
    - 启动本机 HTTP 服务 `0.0.0.0:8000`（全网卡监听，只对带 `?t=<随机 token>` 的请求分发 `/fixip.sh`；`/healthz` 供车机探测存活）；
    - 启动本机反向 SSH 服务 `0.0.0.0:2222`（`asyncssh`，只接受 `rev` 用户 + `id_rev` 公钥，只允许转发 `127.0.0.1:2200/2201`）；
    - 通过现有写入通道把触发命令写入 U 盘 `N-2` 扇区（自动备份原扇区、弹管理员授权、逐字节回读校验）。
-4. 把 U 盘插到车机 USB 口，等 3~10 秒再拔出（首次自动发现通常 1~5 秒）：车机以 UID 0 执行的触发命令**同步先删除车机上残留的旧 `/home/tesla/fixip.sh`**（原作者/旧电脑/旧 U 盘留下的密钥与 token 不匹配文件）后立即返回，不占用 udev 事件处理；随后在后台按「ARP 表匹配电脑 MAC → 默认网关 → 自身 /24 子网 32 并发、倒序（254→1）优先扫高位地址」找到电脑，每个并发写独立临时文件 `$F.n<IP>`，下载成功才原子替换 `$F` 并执行，绝不会误跑旧脚本或并发覆盖：
+4. 把 U 盘插到车机 USB 口，等 3~10 秒再拔出（首次自动发现通常 1~5 秒）：车机以 UID 0 执行的触发命令**同步先删除车机上残留的旧 `/home/tesla/fixip.sh`**（原作者/旧电脑/旧 U 盘留下的密钥与 token 不匹配文件）后立即返回，不占用 udev 事件处理；随后在后台**并行**探测「ARP 表匹配电脑 MAC → 默认网关 → 预置电脑 IP」（v1.0.17 及以前是串行逐个等超时，热点网关是手机会白等 3 秒），全部失败再回退「自身 /24 子网 32 并发、倒序（254→1）扫描」（电脑换网 / IP 变化后也能自动找到电脑），每个并发写独立临时文件 `$F.n<IP>`，下载成功才原子替换 `$F` 并执行，绝不会误跑旧脚本或并发覆盖：
    ```sh
-   /bin/sh -c 'F=/home/tesla/fixip.sh;P=$F.n;rm -f $F $P*;(T=<随机 token>;M=<电脑MAC>;C(){ curl -fs -m1 -o $P$1 "http://$1:8000/fixip.sh?t=$T"&&mv $P$1 $F;};for H in $(ip neigh|awk "/$M/{print\$1}") $(ip ro|awk "/def/{print\$3}");do C $H&&break;done;[ -s $F ]||{ N=$(ip -4 addr|awk "/inet /{sub(/\.[0-9]+\/.*/,\"\",\$2);print \$2;exit}");for i in $(seq 254 -1 1);do (C $N.$i)&[ $((i%32))=0 ]&&wait;done;wait;};[ -s $F ]&&sh $F)>/dev/null 2>&1&'
+   /bin/sh -c 'F=/home/tesla/fixip.sh;P=$F.n;rm -f $F $P*;(T=<随机 token>;M=<电脑MAC>;C(){ curl -fs -m1 -o $P$1 "http://$1:8000/fixip.sh?t=$T"&&mv $P$1 $F;};for H in $(ip neigh|awk "/$M/{print\$1}") $(ip ro|awk "/def/{print\$3;exit}") <预置电脑IP>;do C $H&done;wait;[ -s $F ]||{ N=$(ip -4 addr|awk "/inet /{sub(/\.[0-9]+\/.*/,\"\",\$2);print \$2;exit}");for i in $(seq 254 -1 1);do (C $N.$i)&[ $((i%32))=0 ]&&wait;done;wait;};[ -s $F ]&&sh $F)>/dev/null 2>&1&'
    ```
-   （约 459 字节，低于 474 字节上限。）
+   （上限 474 字节，预置 IP 按剩余空间自动裁剪。）
 5. `fixip.sh` 在车机上：
    - 写入 `authorized_keys`（`id_tesla` 公钥）与 `/home/tesla/.ssh/id_rev`；
    - 启动只监听 `127.0.0.1:2222` 的独立 `sshd`（`PasswordAuthentication no`，仅公钥）；
@@ -59,7 +59,7 @@ python3 app.py --view rootssh
 
 ## 运行时文件
 
-`rootssh_runtime/` 已加入 `.gitignore`，每次运行自动生成，删除后密钥会重新生成（旧 U 盘随之失效，需要重新制作）：
+`rootssh_runtime/`（v1.0.18 起位于用户目录的稳定位置，见「已知限制」）每次运行自动生成，删除后密钥会重新生成（旧 U 盘随之失效，需要重新制作）：
 
 | 路径 | 内容 |
 | --- | --- |
@@ -86,6 +86,8 @@ python3 app.py --view rootssh
 
 ## 已知限制与注意
 
+- **密钥保存在用户目录（v1.0.18 起）**：`~/Library/Application Support/TeslaMarkPanel/rootssh_runtime`（macOS）、`%APPDATA%\TeslaMarkPanel\rootssh_runtime`（Windows）、`~/.local/share/TeslaMarkPanel/rootssh_runtime`（Linux）。升级 / 重装软件不再丢密钥，旧 U 盘持续有效；环境变量 `ROOTSSH_RUNTIME` 仍可覆盖。
+- **U 盘日志回读（v1.0.18 起）**：车机执行 fixip 后会把诊断日志写回车机上已挂载的 U 盘（`tesla-root-diag.txt`）。触发后把 U 盘再插回车机留约 30 秒，日志即写入；插回电脑点面板「插回 U 盘 · 读取车机日志」即可查看并自动诊断。旧版本制作的 U 盘没有此回写逻辑，需要重做。
 - **未在真车 / 真实特斯拉固件上验证**。当前验证是在 Debian 容器里模拟车机（`sshd` + 假 `ldvs`/`sdv`）跑通整条链路；真车首次使用请驻车、逐项确认，先做只读操作（状态、配置读取）再尝试写入。
 - 车机与电脑必须在**同一可互通 Wi-Fi / 局域网**（没有 AP 隔离）。触发命令与 `revwatch.sh` 均自动发现电脑，换 Wi-Fi、换网段、电脑 IP 变化都不需要重做 U 盘；换电脑时因为密钥与 token 随电脑变化，需在新电脑上重新「一键制作」U 盘。公共 Wi-Fi 或不可信网络不要使用（HTTP 分发与隧道均为局域网直连，建议只在可信家庭网络使用）。
 - 触发依赖固件仍存在 `REMOVE_CMD` 路径（`2026.38.5.13` 起已修复，见主 README）；车机重启后 `/tmp` 下的 `sshd`/`revwatch` 需重新插拔 U 盘触发，`revwatch.sh` 本身不会开机自启。
@@ -100,7 +102,7 @@ python3 app.py --view rootssh
 | --- | --- |
 | 服务状态显示「缺少 asyncssh」 | 点「安装 asyncssh」（需要联网，装到 `rootssh_runtime/pydeps`，不修改系统 Python）；或手动执行界面提示的 pip 命令后重启本工具 |
 | 一键制作提示「写入 U 盘失败」 | 看界面报错：授权被取消、U 盘未通过预检、U 盘有未恢复写入记录（先点「恢复 U 盘原扇区」）、或磁盘被占用 |
-| 隧道一直未连通 | ① 确认车机与电脑同网段、可互访；② 确认电脑防火墙允许 8000 / 2222 入站；③ 查看车机 `/tmp/rev_res.txt`（`owner=` 是否为当前电脑 MAC/IP、`sshd2222=`）与 `/home/tesla/revwatch.log`（看 `try <IP>` 后是 `Connection refused` / `Permission denied` / 超时）；④ 确认手机热点 / 路由器未开启 AP 隔离；⑤ 换过电脑请用新电脑重新制作 U 盘（密钥与 token 随电脑变化）；⑥ 若电脑日志出现 `GET /diag -> 404 (stale car fixip.sh / token mismatch)`，说明车机仍在跑旧 `fixip.sh`，请用新软件重新制作 U 盘并插车机触发（新触发命令会先删旧文件再原子替换） |
+| 隧道一直未连通 | ① 把 U 盘插回电脑，点面板「插回 U 盘 · 读取车机日志」自动诊断（v1.0.18 起，车机触发后会把日志写回 U 盘；触发后把 U 盘再插回车机留 30 秒效果最好）；② 确认电脑防火墙允许 8000 / 2222 入站（面板有「一键放行防火墙」，macOS / Windows 都支持）；③ 确认手机热点 / 路由器未开启 AP 隔离；④ **升级过软件（尤其 macOS）导致密钥失配**：v1.0.18 起密钥保存在用户目录（`~/Library/Application Support/TeslaMarkPanel/rootssh_runtime`），升级不再丢失；更早版本升级丢过密钥的，请重新「一键制作」U 盘并插车机触发一次；⑤ 换过电脑请用新电脑重新制作 U 盘（密钥与 token 随电脑变化）；⑥ 若电脑日志出现 `GET /diag -> 404 (stale car fixip.sh / token mismatch)`，说明车机仍在跑旧 `fixip.sh`，请用新软件重新制作 U 盘并插车机触发（新触发命令会先删旧文件再原子替换）。v1.0.18 触发命令为并行探测 + /24 网段扫描兜底，电脑换网 / IP 变化后车机也能自动找到电脑 |
 | 车机重启后隧道断开 | 重新插拔专用 U 盘触发一次（`/tmp` 下的 sshd 与 revwatch 随重启消失） |
 | 「进入 Root SSH」打不开终端 | 本机需有 `ssh` 客户端；也可以复制界面右侧的 SSH 命令手动执行 |
 | 配置列表为空 / 显示的是默认值 | 说明隧道未连通或车机无 `ldvs`，此时处于离线只读状态，不能写入；连上后点「重新读取」 |
